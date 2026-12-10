@@ -120,6 +120,10 @@ internal static class PlayerMessages
         $"O método \"{method}\" guarda demasiado na pilha (mais de 32 KB em structs): usa class ou menos variáveis.",
         $"The method \"{method}\" keeps too much on the stack (over 32 KB of structs): use a class or fewer variables.");
 
+    public static LocalizedText HiddenObjectMember(string name) => new(
+        $"\"{name}\" já existe em todos os objetos: escreve override para o substituir.",
+        $"\"{name}\" already exists on every object: write override to replace it.");
+
     public static LocalizedText GenericExpansion(string name) => new(
         $"\"{name}\" chama-se a si próprio com um tipo cada vez maior (F<P<T>>): isso não tem fim. Usa o mesmo T.",
         $"\"{name}\" calls itself with an ever larger type (F<P<T>>): that never ends. Use the same T.");

@@ -390,4 +390,41 @@ public class WorldFourRulesTests
         Assert.IsType<Passed>(await Run(
             "class A { public static int F<T>(T v) where T : struct { T? x = v; return x.HasValue ? 1 : 0; } }",
             "return A.F(5);"));
+
+    // ---- Fix round 2: hiding object's members (instead of overriding them) would skip the guarded override.
+    [Theory]
+    [InlineData("struct Cell { public new int GetHashCode() => 1; }", "GetHashCode")]
+    [InlineData("struct Cell { public int GetHashCode() => 1; }", "GetHashCode")]
+    [InlineData("struct Cell { public new bool Equals(object o) => true; }", "Equals")]
+    [InlineData("struct Cell { public bool Equals(object? o) => true; }", "Equals")]
+    [InlineData("struct Cell { public bool Equals(System.Object o) => true; }", "Equals")]
+    [InlineData("class Cell { public new string ToString() => \"x\"; }", "ToString")]
+    [InlineData("class Cell { public string ToString() => \"x\"; }", "ToString")]
+    public async Task Run_MemberThatHidesAnObjectMember_Rejected(string playerCode, string name)
+    {
+        foreach (var world in new[] { 3, 4 })
+        {
+            var rejected = Assert.IsType<CodeRejected>(await Run(playerCode, world: world));
+
+            Assert.Equal($"\"{name}\" already exists on every object: write override to replace it.", rejected.Reason.En);
+            Assert.Equal($"\"{name}\" já existe em todos os objetos: escreve override para o substituir.", rejected.Reason.Pt);
+            Assert.Equal(1, rejected.Line);
+        }
+    }
+
+    [Theory]
+    [InlineData("class A { public override bool Equals(object? o) => true; public override int GetHashCode() => 1; public override string ToString() => \"a\"; public bool Equals(A other) => true; public static bool Equals(A a, A b) => true; public int GetHashCode(int seed) => seed; public string ToString(string f) => f; }")]
+    [InlineData("interface I { string ToString(); }\nclass A : I { }")]
+    public async Task Run_OverridesAndOtherOverloads_StillAllowed(string playerCode) =>
+        Assert.IsType<Passed>(await Run(playerCode, world: 3));
+
+    [Theory]
+    [InlineData("struct Cell : IMut { public object? V; public void Set(object o) { V = o; } public override int GetHashCode() => V?.GetHashCode() ?? 0; }", "object b = new Cell(); ((IMut)b).Set(b); return b.GetHashCode();")]
+    [InlineData("struct Cell : IMut { public object? V; public void Set(object o) { V = o; } public override bool Equals(object? o) => o is Cell c && Equals(V, c.V); }", "object a = new Cell(); ((IMut)a).Set(a); object b = new Cell(); ((IMut)b).Set(b); return a.Equals(b);")]
+    public async Task Run_StructThatOverridesEqualityInACycle_StillRecursionNotACrash(string cell, string probe)
+    {
+        var result = Assert.IsType<RuntimeError>(await Run("interface IMut { void Set(object o); }\n" + cell, probe, world: 3));
+
+        Assert.Equal(Recursion, result.Explanation.En);
+    }
 }

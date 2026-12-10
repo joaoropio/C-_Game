@@ -411,7 +411,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     private static bool DeclaresInstance(INamedTypeSymbol type, string name, int parameters) => type.GetMembers(name).Any(member =>
         member is { IsStatic: false, IsImplicitlyDeclared: false }
         && (member is IPropertySymbol
-            || member is IMethodSymbol method && method.Parameters.Length == parameters
+            || member is IMethodSymbol { IsOverride: true } method && method.Parameters.Length == parameters
                 && (parameters == 0 || method.Parameters[0].Type.SpecialType == SpecialType.System_Object)));
 
     private static bool BaseSeals(INamedTypeSymbol type, string name)

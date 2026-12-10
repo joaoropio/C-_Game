@@ -127,6 +127,7 @@ internal static class PlayerMemberChecker
                 when initializer.ArgumentList.Arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None))
                 => PlayerMessages.NotYetInThisWorld("ref, out ou in", "ref, out or in"),
             BaseTypeDeclarationSyntax type when IsReserved(type.Identifier.Text) => PlayerMessages.ReservedName(type.Identifier.Text),
+            MethodDeclarationSyntax method when HidesAnObjectMember(method) => PlayerMessages.HiddenObjectMember(method.Identifier.Text),
             _ when IsAsync(node) => PlayerMessages.AsyncNotAllowed(playerLine),
             _ when IsExtern(node) => PlayerMessages.ExternNotAllowed(playerLine),
             _ when intermediate => RecordReasonToReject(node),
@@ -168,6 +169,23 @@ internal static class PlayerMemberChecker
             _ => false,
         };
     }
+
+    // `public new int GetHashCode()` (or without `new`) hides object.GetHashCode instead of overriding it, so the guarded
+    // override the engine injects is skipped while a boxed value still dispatches to the unguarded ValueType implementation.
+    private static bool HidesAnObjectMember(MethodDeclarationSyntax method) =>
+        method is { ExplicitInterfaceSpecifier: null, Parent: ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax }
+        && !method.Modifiers.Any(SyntaxKind.OverrideKeyword)
+        && (method.Identifier.Text, method.ParameterList.Parameters.Count) is ("GetHashCode", 0) or ("ToString", 0)
+            or ("Equals", 1) && (method.Identifier.Text != "Equals" || IsObjectType(method.ParameterList.Parameters[0].Type));
+
+    private static bool IsObjectType(TypeSyntax? type) => type switch
+    {
+        NullableTypeSyntax nullable => IsObjectType(nullable.ElementType),
+        PredefinedTypeSyntax predefined => predefined.Keyword.IsKind(SyntaxKind.ObjectKeyword),
+        QualifiedNameSyntax { Right.Identifier.Text: "Object" } => true,
+        IdentifierNameSyntax { Identifier.Text: "Object" } => true,
+        _ => false,
+    };
 
     private static bool IsReserved(string typeName) =>
         typeName is RoslynCodeRunner.ValidationTypeName or "System";
