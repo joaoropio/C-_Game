@@ -3204,4 +3204,487 @@ public class LevelSolutionTests
 
         Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, ref int"), result.Checks);
     }
+
+    private static string Charms(
+        string multiplier = "return x => x * factor;",
+        string above = "return x => x > limit;",
+        string apply = "var result = new List<int>(); foreach (var item in items) { result.Add(f(item)); } return result;",
+        string applyParameters = "List<int> items, Func<int, int> f",
+        string multiplierType = "Func<int, int>",
+        string applyType = "List<int>",
+        string header = "static class Charms",
+        string extra = "") =>
+        header + "\n{\n    public static " + multiplierType + " Multiplier(int factor) { " + multiplier + " }\n\n"
+        + "    public static Func<int, bool> Above(int limit) { " + above + " }\n\n"
+        + "    public static " + applyType + " Apply(" + applyParameters + ") { " + apply + " }\n" + extra + "}";
+
+    private const string MultiplierThreeCase = "Charms.Multiplier(3)(4)";
+
+    private const string TwoMultipliersCase = "var f3 = Charms.Multiplier(3); var f5 = Charms.Multiplier(5); f3(2)";
+
+    private const string TwoLimitsCase = "var low = Charms.Above(10); var high = Charms.Above(100); high(50)";
+
+    private const string SeenCase = "var seen = { }; Charms.Apply({ 4, 5, 6 }, n => { seen.Add(n); return n; }); seen";
+
+    private const string CallsCase = "var calls = 0; Charms.Apply({ 5, 6, 7 }, n => { calls++; return n; }); calls";
+
+    private const string InputCase = "var items = { 1, 2, 3 }; Charms.Apply(items, n => n * 2); items";
+
+    private const string SameListCase = "var items = { 1, 2, 3 }; ReferenceEquals(Charms.Apply(items, n => n * 2), items)";
+
+    [Fact]
+    public async Task Level21_Solution_RunsTheTwentyTwoChecksWithinTheStarLimit()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(22, result.Checks.Count);
+        Assert.Equal(
+            [
+                "static class", "Func<int, int>", "Func<int, bool>", "List<int>, Func<int, int>", "List<int>",
+                "12", "10", "-14", "6", "15", "true", "false", "false", "true", "false",
+                "{ 2, 4, 6 }", "{ 11, 12, 13 }", "{ }", "3", "{ 4, 5, 6 }", "{ 1, 2, 3 }", "false",
+            ],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(6, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level21_Starter_FailsBecauseTheFunctionsDoNothingAndApplyHasNoFunction()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierIgnoringTheFactor_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return x => x * 2;")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "8"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningTheSameFunctionEveryTime_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "cached ??= x => x * factor; return cached;",
+            extra: "\n    private static Func<int, int>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier(5)(2)", "10", "6"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "6"), result.Checks.Where(check => check.Case == TwoMultipliersCase));
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierKeepingTheFactorInAStaticField_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "last = factor; return x => x * last;",
+            extra: "\n    private static int last;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "10"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningTheResultInsteadOfAFunction_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return factor * 2;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Cannot implicitly convert type 'int' to 'System.Func<int, int>'", error.Message);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierWithoutTheLambdaParameter_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return factor * x;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("'x' does not exist", error.Message);
+    }
+
+    [Fact]
+    public async Task Level21_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return (x, y) => x * factor;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("2", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningAFuncOfLongs_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(multiplier: "return x => x * factor;", multiplierType: "Func<long, long>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Func<long, long>"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must return Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningACustomDelegate_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = "delegate int Times(int x);\n\n" + Charms(multiplierType: "Times");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Times"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "Multiplier must return Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningNull_IsReported()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return null!;")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier returned null instead of a function"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierTakingALong_IsToldItMustTakeAnInt()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier(int factor)", "Multiplier(long factor)").Replace("x * factor", "(int)(x * factor)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Multiplier must take an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierBesideAnOverloadOfAnotherShape_Passes()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(extra: "\n    public static Func<int, int> Multiplier(string name) { return x => x; }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level21_InstanceMultiplier_IsToldItMustBeStatic()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("static class Charms", "class Charms").Replace("public static Func<int, int> Multiplier", "public Func<int, int> Multiplier");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_PrivateMultiplier_IsToldItMustBePublic()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("public static Func<int, int> Multiplier", "static Func<int, int> Multiplier");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericMultiplier_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier(int factor)", "Multiplier<T>(int factor)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierMissing_IsReported()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier", "Scale");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "no Multiplier"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_CharmsMissing_IsReported()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(header: "static class Spells");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "no Charms"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "no Charms"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericCharms_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(header: "static class Charms<T>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "Charms must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveWithGreaterOrEqual_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x >= limit;")));
+
+        Assert.Contains(new CheckOutcome("Charms.Above(10)(10)", "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveWithLessThan_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x < limit;")));
+
+        Assert.Contains(new CheckOutcome("Charms.Above(10)(11)", "true", "false"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveIgnoringTheLimit_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x > 10;")));
+
+        Assert.Contains(new CheckOutcome(TwoLimitsCase, "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveKeepingTheLimitInAStaticField_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(above: "last = limit; return x => x > last;", extra: "\n    private static int last;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var low = Charms.Above(10); var high = Charms.Above(100); low(50)", "true", "false"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveReturningAnIntFunction_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Func<int, bool> Above(int limit) { return x => x > limit; }", "Func<int, int> Above(int limit) { return x => x; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Above returns", "Func<int, bool>", "Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyNotCallingTheFunction_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var item in items) { result.Add(item); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply({ 1, 2, 3 }, Charms.Multiplier(2))", "{ 2, 4, 6 }", "{ 1, 2, 3 }"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyChangingTheInputList_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "for (var i = 0; i < items.Count; i++) { items[i] = f(items[i]); } return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(InputCase, "{ 1, 2, 3 }", "{ 2, 4, 6 }"), result.Checks);
+        Assert.Contains(new CheckOutcome(SameListCase, "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningTheInputListUntouched_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(apply: "return items;")));
+
+        Assert.Contains(new CheckOutcome(SameListCase, "false", "true"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyCallingTheFunctionTwicePerItem_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var item in items) { f(item); result.Add(f(item)); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "6"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyGoingBackwards_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); for (var i = items.Count - 1; i >= 0; i--) { result.Insert(0, f(items[i])); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(SeenCase, "{ 4, 5, 6 }", "{ 6, 5, 4 }"), result.Checks);
+        Assert.Contains(new CheckOutcome("Charms.Apply({ 1, 2, 3 }, Charms.Multiplier(2))", "{ 2, 4, 6 }", "{ 2, 4, 6 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplySkippingTheLastItem_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); for (var i = 0; i < items.Count - 1; i++) { result.Add(f(items[i])); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "2"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyWithoutTheFunctionParameter_IsToldTheParameters()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items;", applyParameters: "List<int> items");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must take a List<int> and a Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingAConverter_IsToldTheParameters()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items.ConvertAll(f);", applyParameters: "List<int> items, Converter<int, int> f");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, Converter<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningAnEnumerable_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items.Select(f);", applyType: "IEnumerable<int>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply returns", "List<int>", "IEnumerable<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must return List<int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericApply_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return new List<int>();").Replace("Apply(", "Apply<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyWithAStatementLambdaAndMethodGroups_Passes()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "return x => { var product = x * factor; return product; };",
+            above: "return (int x) => x > limit;",
+            apply: "return items.ConvertAll(item => f(item));");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level21_FunctionThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return x => throw new InvalidOperationException();")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_FunctionThatCallsItselfThroughACapturedVariable_EndsInInfiniteRecursionAndTheServerSurvives()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(multiplier: "Func<int, int>? self = null; self = x => self!(x); return self;");
+
+        var result = Assert.IsType<RuntimeError>(await Run(level, code));
+
+        Assert.Contains("itself", result.Explanation.En);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_LambdaThatCallsItsOwnMethod_EndsInInfiniteRecursion()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<RuntimeError>(await Run(level, Charms(above: "return x => Above(limit)(x);")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_ApplyCallingItself_EndsInInfiniteRecursion()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<RuntimeError>(await Run(level, Charms(apply: "return Apply(items, f);")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_ReturnedFunctionLoopingForever_TimesOut()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<TimedOut>(await Run(level, Charms(multiplier: "return x => { while (true) { } };")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
 }

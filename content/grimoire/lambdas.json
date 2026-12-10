@@ -1,0 +1,29 @@
+{
+  "id": "lambdas",
+  "world": 4,
+  "title": { "pt": "Lambdas", "en": "Lambdas" },
+  "whatItIs": {
+    "pt": "Uma lambda é uma função sem nome escrita no sítio onde é precisa, com a seta =>: parâmetros à esquerda, resultado à direita (n => n + 1). Guarda-se num tipo de delegate, normalmente Func<...> (devolve um valor; o último tipo é o do resultado) ou Action<...> (não devolve nada). Uma lambda pode usar as variáveis à sua volta e leva-as consigo, mesmo depois de o método acabar: é uma closure, e cada chamada que a cria dá uma função com os seus próprios valores. O corpo é uma expressão ou um bloco com return.",
+    "en": "A lambda is a function without a name written right where it is needed, with the arrow =>: parameters on the left, line on the right (n => n + 1). It is stored in a delegate type, usually Func<...> (returns a value; the last type is the line) or Action<...> (returns nothing). A lambda can use the variables around it and takes them along, even after the method has ended: it is a closure, and each call that creates one gives a function with its own values. The body is an expression or a block with return."
+  },
+  "syntax": {
+    "pt": "Func<int, int> maisUm = n => n + 1;\nFunc<int, int, int> soma = (a, b) => a + b;\nFunc<int, bool> par = n => n % 2 == 0;\n\nstatic Func<int, int> Somador(int passo)\n{\n    return n => n + passo;\n}\n\n// maisUm(4)  ->  5\n// Somador(10)(1)  ->  11",
+    "en": "Func<int, int> plusOne = n => n + 1;\nFunc<int, int, int> add = (a, b) => a + b;\nFunc<int, bool> even = n => n % 2 == 0;\n\nstatic Func<int, int> Adder(int step)\n{\n    return n => n + step;\n}\n\n// plusOne(4)  ->  5\n// Adder(10)(1)  ->  11"
+  },
+  "example": "static class Scribe\n{\n    public static Func<string, string> Quote(string mark)\n    {\n        return text => mark + text + mark;\n    }\n\n    public static string Join(string[] words, Func<string, string> decorate)\n    {\n        var line = \"\";\n        foreach (var word in words)\n        {\n            line += decorate(word) + \" \";\n        }\n\n        return line;\n    }\n}\n\nclass Library\n{\n    public string Shelve()\n    {\n        var loud = Scribe.Quote(\"!\");\n        return Scribe.Join(new[] { \"owl\", \"moth\" }, loud) + Scribe.Join(new[] { \"rune\" }, w => w.ToUpper());\n    }\n}",
+  "commonMistakes": [
+    {
+      "pt": "Contar mal os parâmetros: uma função Func<int, int> recebe um só int, por isso (a, b) => a + b não cabe. O número de parâmetros da lambda tem de ser igual ao do delegate.",
+      "en": "Miscounting the parameters: a Func<int, int> takes a single int, so (a, b) => a + b does not fit. The number of parameters of the lambda must equal the delegate's."
+    },
+    {
+      "pt": "Devolver o resultado em vez da função: return factor * 2; devolve um int, mas o método promete uma função. Devolve a lambda: return x => x * factor;.",
+      "en": "Returning the line instead of the function: return factor * 2; returns an int, but the method promises a function. Return the lambda: return x => x * factor;."
+    },
+    {
+      "pt": "Esquecer que a função vive para lá do método: guardar o valor num campo static partilhado em vez de o deixar na lambda faz com que duas funções se atrapalhem. A variável do método (o parâmetro) já fica guardada na lambda.",
+      "en": "Forgetting that the function outlives the method: keeping the value in a shared static field instead of leaving it in the lambda makes two functions get in each other's way. The method's variable (the parameter) is already kept by the lambda."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/language-reference/operators/lambda-expressions"
+}
