@@ -60,6 +60,8 @@ content/
 
 Não é preciso mexer no motor, na interface nem nos `.csproj`: os níveis são descobertos a partir das pastas de `content/levels/`.
 
+No Mundo 4 (`"world": 4` no `level.json`) o motor deixa de rejeitar genéricos, `delegate`, `event` e `record`, e compila com o contexto nullable ativo (`string?`). O `Template.cs` continua a ser só a linha `// {{PLAYER_CODE}}`, e a `Validation.cs` usa os tipos da BCL totalmente qualificados. Três regras novas rejeitam o código antes de correr: um tipo ou método genérico não pode ser usado com um argumento de tipo que contém o próprio parâmetro (`F<P<T>>`, `F<List<T>>`, `F<(T, T)>`, nem inferido); um parâmetro de tipo conta como 1 KB em structs e corpos (uma `struct Pair<T>` com dois campos `T` é rejeitada); e um `record` não pode ter `set`, campos que não sejam `readonly` nem `this` como valor em construtores e inicializadores. Quem testa páginas do Grimório ou níveis do Mundo 4 tem de passar o mundo no `RunRequest` (`new RunRequest(template, código, validação, level.World)`).
+
 1. Cria a pasta `content/levels/<NN-nome>/` (por exemplo `12-...`).
 2. `level.json`, com estes campos:
    - `id` (igual ao nome da pasta, por convenção: nada o verifica), `world`, `number`;

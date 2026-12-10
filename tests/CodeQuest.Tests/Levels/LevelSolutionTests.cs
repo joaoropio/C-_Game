@@ -27,7 +27,7 @@ public class LevelSolutionTests
 
     private Task<RunResult> Run(Level level, string playerCode) =>
         _runner.RunAsync(
-            new RunRequest(level.Template, playerCode, level.ValidationSource),
+            new RunRequest(level.Template, playerCode, level.ValidationSource, level.World),
             Language.En,
             CancellationToken.None);
 

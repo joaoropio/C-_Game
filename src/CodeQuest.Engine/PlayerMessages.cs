@@ -120,6 +120,14 @@ internal static class PlayerMessages
         $"O método \"{method}\" guarda demasiado na pilha (mais de 32 KB em structs): usa class ou menos variáveis.",
         $"The method \"{method}\" keeps too much on the stack (over 32 KB of structs): use a class or fewer variables.");
 
+    public static LocalizedText GenericExpansion(string name) => new(
+        $"\"{name}\" chama-se a si próprio com um tipo cada vez maior (F<P<T>>): isso não tem fim. Usa o mesmo T.",
+        $"\"{name}\" calls itself with an ever larger type (F<P<T>>): that never ends. Use the same T.");
+
+    public static LocalizedText RecordMustBeImmutable(string pt, string en) => new(
+        $"Um record é imutável: {pt} não é permitido aqui (usa init ou parâmetros do record).",
+        $"A record is immutable: {en} is not allowed here (use init or the record's parameters).");
+
     public static readonly LocalizedText GenericsNotYet = new(
         "Ainda não podes escrever genéricos (<T>): chegam no Mundo 4.",
         "You can't write generics (<T>) yet: they arrive in World 4.");

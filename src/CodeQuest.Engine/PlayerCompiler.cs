@@ -72,11 +72,14 @@ internal sealed partial class PlayerCompiler
         // The player's own code is checked and diagnosed exactly as written, so that error
         // lines and columns are never shifted by the guards that are injected afterwards.
         var written = CSharpSyntaxTree.ParseText(source, path: "player.cs", encoding: Encoding.UTF8);
-        var writtenCompilation = CreateCompilation(otherTrees.Prepend(written));
+        var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
-        var rejected = PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope)
+        var rejected = PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
             ?? ForbiddenApiChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
+            ?? (PlayerWorld.IsIntermediate(request.World)
+                ? GenericExpansionChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
+                : null)
             ?? StructSizeChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount);
         if (rejected is not null)
         {
@@ -95,7 +98,7 @@ internal sealed partial class PlayerCompiler
         }
 
         var playerTree = GuardPlayerCode(written, writtenModel, markerIndex, playerLineCount);
-        var compilation = CreateCompilation(otherTrees.Prepend(playerTree));
+        var compilation = CreateCompilation(otherTrees.Prepend(playerTree), request.World);
 
         using var assembly = new MemoryStream();
         using var pdb = new MemoryStream();
@@ -127,11 +130,15 @@ internal sealed partial class PlayerCompiler
         return errors.Where(error => error.Line is not null || seen.Add(error)).ToList();
     }
 
-    private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> trees) => CSharpCompilation.Create(
+    // From World 4 the nullable context is on, so `string?` means something and does not raise CS8632. Nullable warnings
+    // are never shown to the player (only errors are), like every other warning.
+    private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> trees, int world) => CSharpCompilation.Create(
         "PlayerAssembly_" + Guid.NewGuid().ToString("N"),
         trees,
         References.Value,
-        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: PlayerWorld.IsIntermediate(world) ? NullableContextOptions.Enable : NullableContextOptions.Disable));
 
     private static SyntaxTree GuardPlayerCode(
         SyntaxTree written,

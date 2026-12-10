@@ -264,7 +264,7 @@
         try
         {
             var code = await activeEditor.GetCodeAsync();
-            var outcome = await Runner.RunAsync(new RunRequest(current.Template, code, current.ValidationSource), Ui.Language, cancellation.Token);
+            var outcome = await Runner.RunAsync(new RunRequest(current.Template, code, current.ValidationSource, current.World), Ui.Language, cancellation.Token);
             if (!cancellation.IsCancellationRequested)
             {
                 result = outcome;

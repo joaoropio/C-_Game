@@ -274,13 +274,19 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     public override SyntaxNode? VisitStructDeclaration(StructDeclarationSyntax node) =>
         WithGuardFields(node, (StructDeclarationSyntax)base.VisitStructDeclaration(node)!);
 
+    // A record is a class or a struct with generated members, but its own field initializers and primary constructor
+    // run like any other, so `record R { readonly R next = new R(); }` needs the same guard fields.
+    public override SyntaxNode? VisitRecordDeclaration(RecordDeclarationSyntax node) =>
+        WithGuardFields(node, (RecordDeclarationSyntax)base.VisitRecordDeclaration(node)!);
+
     public override SyntaxNode? VisitInterfaceDeclaration(InterfaceDeclarationSyntax node) =>
         WithGuardFields(node, (InterfaceDeclarationSyntax)base.VisitInterfaceDeclaration(node)!);
 
+    // A bodiless record (`record R(int X);`) has no member to put a field in, and no initializer that could run.
     private T WithGuardFields<T>(T original, T visited)
         where T : TypeDeclarationSyntax
     {
-        if (!guardedSpan.Contains(original.SpanStart) || visited.OpenBraceToken.IsMissing)
+        if (!guardedSpan.Contains(original.SpanStart) || visited.OpenBraceToken.IsMissing || visited.OpenBraceToken.IsKind(SyntaxKind.None))
         {
             return visited;
         }
@@ -315,12 +321,13 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
         .WithTrailingTrivia(SyntaxFactory.Space);
 
     // A class always has a constructor (written or implicit) unless it is static (on any of its partial parts,
-    // hence the symbol); a struct only runs field
+    // hence the symbol); a struct (or record struct) only runs field
     // initializers through a written or primary constructor (and may not declare them otherwise).
     private bool HasInstanceConstructor(TypeDeclarationSyntax type) => type switch
     {
-        ClassDeclarationSyntax => model.GetDeclaredSymbol(type) is { IsStatic: false },
-        StructDeclarationSyntax => type.ParameterList is not null
+        ClassDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordDeclaration } =>
+            model.GetDeclaredSymbol(type) is { IsStatic: false },
+        StructDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordStructDeclaration } => type.ParameterList is not null
             || type.Members.OfType<ConstructorDeclarationSyntax>().Any(constructor => !constructor.Modifiers.Any(SyntaxKind.StaticKeyword)),
         _ => false,
     };

@@ -10,6 +10,7 @@ namespace CodeQuest.Engine;
 // guard only promises about 64 KB of stack, so every value type the player's code mentions (declared, constructed
 // from generics, tuples, as a type argument or an inferred type) is measured by its instance fields, recursively.
 // A second budget limits what one body keeps on the stack in total (many locals of an acceptable size are as deadly).
+// A type parameter counts as the biggest struct allowed (1 KB) in both, since generic code can be run with any struct.
 // The check lives apart from ForbiddenApiChecker because it is about size, not about which API is named.
 internal sealed class StructSizeChecker
 {
@@ -106,7 +107,9 @@ internal sealed class StructSizeChecker
     };
 
     private long BytesOf(ITypeSymbol? type) =>
-        type is { IsValueType: true, SpecialType: not SpecialType.System_Void } ? SizeOf(type, depth: 0) : 0;
+        type is ITypeParameterSymbol || type is { IsValueType: true, SpecialType: not SpecialType.System_Void }
+            ? SizeOf(type, depth: 0)
+            : 0;
 
     // A bare local or parameter is already counted by its declaration, and a type name is no value at all.
     private static bool NamesLocalParameterOrType(SemanticModel model, ExpressionSyntax expression) =>
@@ -203,6 +206,13 @@ internal sealed class StructSizeChecker
 
     private long Measure(ITypeSymbol type, int depth)
     {
+        // Generic code is compiled once but runs for every type argument, and a struct argument can be as big as the
+        // limit: a type parameter weighs the most a struct may weigh, whether or not it is constrained.
+        if (type is ITypeParameterSymbol)
+        {
+            return LimitInBytes;
+        }
+
         if (BuiltInSize(type.SpecialType) is { } builtIn)
         {
             return builtIn;

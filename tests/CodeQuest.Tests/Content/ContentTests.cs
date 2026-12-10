@@ -189,9 +189,9 @@ public class ContentTests
         var page = Find(id);
         var request = page.World switch
         {
-            >= 3 => new RunRequest(FileScopeTemplate, page.Example, EmptyValidation),
-            2 => new RunRequest(ClassScopeTemplate, page.Example, NestedEmptyValidation),
-            _ => new RunRequest(NeutralTemplate, page.Example, EmptyValidation),
+            >= 3 => new RunRequest(FileScopeTemplate, page.Example, EmptyValidation, page.World),
+            2 => new RunRequest(ClassScopeTemplate, page.Example, NestedEmptyValidation, page.World),
+            _ => new RunRequest(NeutralTemplate, page.Example, EmptyValidation, page.World),
         };
 
         var result = await new RoslynCodeRunner().RunAsync(request, Language.En, CancellationToken.None);

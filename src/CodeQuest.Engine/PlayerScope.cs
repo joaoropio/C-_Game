@@ -36,3 +36,11 @@ internal static class PlayerScope
         };
     }
 }
+
+internal static class PlayerWorld
+{
+    // Generics, delegates, events and records are taught from World 4 on; before it they are rejected.
+    public const int FirstIntermediateWorld = 4;
+
+    public static bool IsIntermediate(int world) => world >= FirstIntermediateWorld;
+}
