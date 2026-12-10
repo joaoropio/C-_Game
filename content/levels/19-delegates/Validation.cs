@@ -182,10 +182,16 @@ public static class Validation
         return fitting.Count switch
         {
             0 => (null, "no ApplyTwice(Brew, int)"),
-            1 => (fitting[0], null),
+            1 => Usable(fitting[0], "ApplyTwice"),
             _ => (null, "two ApplyTwice(Brew, int) methods: keep only one"),
         };
     }
+
+    // The method to call, or why it cannot be called without an instance or type arguments.
+    private static (global::System.Reflection.MethodInfo? Method, string? Problem) Usable(global::System.Reflection.MethodInfo method, string name) =>
+        method.IsGenericMethodDefinition ? (null, $"{name} must not be generic")
+        : method.IsStatic ? (method, null)
+        : (null, $"{name} must be static");
 
     private static string ApplyTwiceParameters()
     {
@@ -211,7 +217,7 @@ public static class Validation
         var fitting = new global::System.Collections.Generic.List<global::System.Reflection.MethodInfo>();
         foreach (var method in all)
         {
-            if (method.IsStatic && method.ReturnType == typeof(int) && IsOneInt(method))
+            if (method.ReturnType == typeof(int) && IsOneInt(method))
             {
                 fitting.Add(method);
             }
@@ -219,8 +225,8 @@ public static class Validation
 
         return fitting.Count switch
         {
-            0 => (null, all.Count == 0 ? $"no {name}" : $"{name} must be static, take an int and return an int"),
-            1 => (fitting[0], null),
+            0 => (null, all.Count == 0 ? $"no {name}" : all.Exists(method => method.IsGenericMethodDefinition) ? $"{name} must not be generic" : $"{name} must take an int and return an int"),
+            1 => Usable(fitting[0], name),
             _ => (null, $"two {name}(int) methods: keep only one"),
         };
     }
@@ -292,7 +298,8 @@ public static class Validation
     }
 
     private static string TypeName(global::System.Type type) =>
-        type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
+        type.IsByRef ? "ref " + TypeName(type.GetElementType()!)
+        : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
         : type == typeof(void) ? "void"
         : type == typeof(int) ? "int"

@@ -2642,8 +2642,8 @@ public class LevelSolutionTests
 
         var result = Assert.IsType<ChecksFailed>(await Run(level, code));
 
-        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must be static, take an int and return an int"), result.Checks);
-        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must be static, take an int and return an int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must take an int and return an int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must take an int and return an int"), result.Checks);
     }
 
     [Fact]
@@ -3145,5 +3145,63 @@ public class LevelSolutionTests
         var level = Find("20-events");
 
         Assert.IsType<TimedOut>(await Run(level, Bell(ring: "while (true) { Rang?.Invoke(times); }")));
+    }
+
+    [Fact]
+    public async Task Level19_InstanceApplyTwice_IsToldItMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static class Cauldron", "class Cauldron").Replace("public static int ApplyTwice", "public int ApplyTwice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "ApplyTwice must be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_CauldronWithInstanceMethods_IsToldTheyMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static ", "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.AddOne(4)", "5", "AddOne must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "AddOne must be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_GenericDouble_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int Double(int p)", "int Double<T>(int p)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must not be generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_GenericApplyTwice_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int ApplyTwice(", "int ApplyTwice<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "ApplyTwice must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithARefParameter_ShowsTheRefInTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Brew brew, ref int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, ref int"), result.Checks);
     }
 }
