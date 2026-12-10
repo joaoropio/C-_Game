@@ -1,0 +1,27 @@
+{
+  "id": "19-delegates",
+  "world": 4,
+  "number": 19,
+  "title": { "pt": "O Caldeirão das Ordens", "en": "The Cauldron of Orders" },
+  "story": {
+    "pt": "Num patamar da Torre do Alquimista ferve um caldeirão, e dois frascos esperam para verter. O alquimista não quer fixar a receita: quer dar ao caldeirão uma ordem e trocá-la todos os dias. Para isso serve um delegate, um tipo que guarda um método. Declara delegate int Brew(int power); (qualquer método que receba um int e devolva um int cabe num Brew). Depois escreve static class Cauldron com três métodos public static: int Double(int p), que devolve o dobro, int AddOne(int p), que devolve p mais um, e int ApplyTwice(Brew brew, int power), que chama o brew duas vezes seguidas, a segunda com o resultado da primeira. O método passa-se sem parênteses: ApplyTwice(Double, 3) dá 12 (3, depois 6, depois 12) e ApplyTwice(AddOne, 3) dá 5 (3, depois 4, depois 5).",
+    "en": "On a landing of the Alchemist's Tower a cauldron simmers, and two flasks wait to pour. The alchemist does not want to fix the recipe: he wants to give the cauldron an order and change it every day. That is what a delegate is for, a type that holds a method. Declare delegate int Brew(int power); (any method that takes an int and returns an int fits in a Brew). Then write static class Cauldron with three public static methods: int Double(int p), which returns the double, int AddOne(int p), which returns p plus one, and int ApplyTwice(Brew brew, int power), which calls the brew twice in a row, the second time with the result of the first. The method is passed without parentheses: ApplyTwice(Double, 3) gives 12 (3, then 6, then 12) and ApplyTwice(AddOne, 3) gives 5 (3, then 4, then 5)."
+  },
+  "concept": {
+    "pt": "Um delegate é um tipo que guarda um método. Declara-se como um método sem corpo, com a palavra delegate à frente: delegate bool Test(int n); diz que um Test é qualquer método que recebe um int e devolve um bool. Uma variável desse tipo guarda um método e chama-se como um método: static bool IsEven(int n) { return n % 2 == 0; } e depois Test t = IsEven; e t(4) dá true. Repara que IsEven vai sem parênteses: IsEven é o método, IsEven(4) seria o resultado da chamada. A grande utilidade é passar um método a outro método, que decide quando o chama: static bool Both(Test test, int a, int b) { return test(a) && test(b); } e Both(IsEven, 2, 4) dá true. Quem escreve Both não sabe qual é o teste; quem o chama escolhe. O método passado tem de ter a mesma forma do delegate (os mesmos parâmetros e o mesmo tipo de retorno).",
+    "en": "A delegate is a type that holds a method. It is declared like a method without a body, with the word delegate in front: delegate bool Test(int n); says that a Test is any method that takes an int and returns a bool. A variable of that type holds a method and is called like a method: static bool IsEven(int n) { return n % 2 == 0; } and then Test t = IsEven; and t(4) gives true. Notice that IsEven goes without parentheses: IsEven is the method, IsEven(4) would be the result of the call. The great use is handing a method to another method, which decides when to call it: static bool Both(Test test, int a, int b) { return test(a) && test(b); } and Both(IsEven, 2, 4) gives true. Whoever writes Both does not know which test it is; whoever calls it chooses. The method that is passed must have the same shape as the delegate (the same parameters and the same return type)."
+  },
+  "hints": [
+    {
+      "pt": "Três peças: delegate int Brew(int power); ao nível do ficheiro (escreve-se como um método sem corpo), Double e AddOne (métodos simples, public static) e ApplyTwice, que recebe o Brew como primeiro parâmetro.",
+      "en": "Three pieces: delegate int Brew(int power); at file level (written like a method without a body), Double and AddOne (plain public static methods) and ApplyTwice, which takes the Brew as its first parameter."
+    },
+    {
+      "pt": "O brew chama-se como um método: brew(power). Duas vezes seguidas, a segunda com o resultado da primeira: return brew(brew(power));. Quem chama passa o método sem parênteses: ApplyTwice(Double, 3).",
+      "en": "The brew is called like a method: brew(power). Twice in a row, the second time with the result of the first: return brew(brew(power));. The caller passes the method without parentheses: ApplyTwice(Double, 3)."
+    }
+  ],
+  "maxStatementsForThreeStars": 3,
+  "grimoirePageId": "delegates",
+  "sceneLabel": { "pt": "Um caldeirão com dois frascos a verter", "en": "A cauldron with two flasks pouring" }
+}

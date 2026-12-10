@@ -1,0 +1,29 @@
+{
+  "id": "delegates",
+  "world": 4,
+  "title": { "pt": "Delegates", "en": "Delegates" },
+  "whatItIs": {
+    "pt": "Um delegate é um tipo que guarda um método. Declara-se como um método sem corpo, com a palavra delegate à frente, e diz que forma tem o método que lá cabe: os parâmetros e o tipo de retorno. Uma variável desse tipo guarda um método (sem parênteses) e chama-se como um método. Serve sobretudo para passar um método a outro método, que decide quando o chamar: quem escreve não sabe qual é a ação, quem chama escolhe. O método guardado tem de ter exatamente a forma do delegate.",
+    "en": "A delegate is a type that holds a method. It is declared like a method without a body, with the word delegate in front, and says what shape the method that fits in it has: the parameters and the return type. A variable of that type holds a method (without parentheses) and is called like a method. It is mostly used to hand a method to another method, which decides when to call it: whoever writes it does not know which action it is, whoever calls it chooses. The held method must have exactly the shape of the delegate."
+  },
+  "syntax": {
+    "pt": "delegate int Operacao(int x);\n\nstatic int Triplo(int x)\n{\n    return x * 3;\n}\n\nstatic int Aplicar(Operacao op, int valor)\n{\n    return op(valor);\n}\n\n// Operacao o = Triplo;  o(4)  ->  12\n// Aplicar(Triplo, 5)  ->  15",
+    "en": "delegate int Operation(int x);\n\nstatic int Triple(int x)\n{\n    return x * 3;\n}\n\nstatic int Apply(Operation op, int value)\n{\n    return op(value);\n}\n\n// Operation o = Triple;  o(4)  ->  12\n// Apply(Triple, 5)  ->  15"
+  },
+  "example": "delegate string Spell(string target);\n\nstatic class Wand\n{\n    public static string Freeze(string target)\n    {\n        return target + \" is frozen\";\n    }\n\n    public static string Burn(string target)\n    {\n        return target + \" is burning\";\n    }\n\n    public static string Cast(Spell spell, string target)\n    {\n        return spell(target) + \"!\";\n    }\n}\n\nclass Duel\n{\n    public string Run()\n    {\n        Spell chosen = Wand.Burn;\n        return Wand.Cast(chosen, \"Orc\") + Wand.Cast(Wand.Freeze, \"Bat\");\n    }\n}",
+  "commonMistakes": [
+    {
+      "pt": "Passar o resultado em vez do método: Aplicar(Triplo(5), 5) chama Triplo logo e passa um int, que não é um Operacao. Para passar o método escreve-o sem parênteses: Aplicar(Triplo, 5).",
+      "en": "Passing the result instead of the method: Apply(Triple(5), 5) calls Triple right away and passes an int, which is not an Operation. To pass the method, write it without parentheses: Apply(Triple, 5)."
+    },
+    {
+      "pt": "Esquecer-se de chamar o delegate: dentro de Aplicar, return op; devolve o próprio delegate e não um int. Chama-o como um método: return op(valor);.",
+      "en": "Forgetting to call the delegate: inside Apply, return op; returns the delegate itself and not an int. Call it like a method: return op(value);."
+    },
+    {
+      "pt": "Passar um método com outra forma: se o delegate recebe um int e devolve um int, um método que recebe um string ou devolve void não cabe. Os parâmetros e o tipo de retorno têm de coincidir.",
+      "en": "Passing a method with a different shape: if the delegate takes an int and returns an int, a method that takes a string or returns void does not fit. The parameters and the return type must match."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/programming-guide/delegates/using-delegates"
+}

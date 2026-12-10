@@ -2442,4 +2442,271 @@ public class LevelSolutionTests
 
         Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(1); new Flask<int>().IsEmpty", "true", "false"), result.Checks);
     }
+
+    private const string BrewDelegate = "delegate int Brew(int power);\n\n";
+
+    private static string Cauldron(
+        string applyTwice = "return brew(brew(power));",
+        string parameters = "Brew brew, int power",
+        string brew = BrewDelegate,
+        string extra = "") =>
+        brew
+        + "static class Cauldron\n{\n    public static int Double(int p) { return p * 2; }\n\n    public static int AddOne(int p) { return p + 1; }\n\n"
+        + "    public static int ApplyTwice(" + parameters + ") { " + applyTwice + " }\n" + extra + "}";
+
+    private const string CountingCase = "var calls = 0; Cauldron.ApplyTwice(p => { calls++; return p + 1; }, 5)";
+
+    [Fact]
+    public async Task Level19_Solution_RunsTheThirteenChecksWithinTheStarLimit()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(13, result.Checks.Count);
+        Assert.Equal(
+            ["delegate", "int (int)", "static class", "Brew, int", "8", "5", "12", "5", "20", "12", "22", "7", "2"],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceIgnoringTheBrew_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return power;")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "3"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithDoubleWrittenInsteadOfTheBrew_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return Double(Double(power));")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "12"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithTheResultHardCoded_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return power * 4;")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "12"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(p => p * 3 + 1, 2)", "22", "8"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceCallingTheBrewOnce_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(power);")));
+
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "1"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceCallingTheBrewThreeTimes_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(brew(brew(power)));")));
+
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "3"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceAddingTwoCallsOnTheSameValue_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(power) + brew(power);")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "8"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceDroppingTheFirstResult_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("brew(power); return brew(power);")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewAsAnInterface_IsToldItMustBeADelegate()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(
+            "return brew.Invoke(brew.Invoke(power));",
+            brew: "interface Brew\n{\n    int Invoke(int power);\n}\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew)", "delegate", "interface"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "Brew is not a delegate"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Brew is not a delegate"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewAsAClass_IsToldItMustBeADelegate()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("return power;", brew: "class Brew\n{\n}\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew)", "delegate", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceTakingAFuncInsteadOfTheBrew_IsToldTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Func<int, int> brew, int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Func<int, int>, int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "no ApplyTwice(Brew, int)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceBesideAnOverloadWithAFunc_Passes()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int ApplyTwice(Func<int, int> brew, int power) { return brew(brew(power)); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level19_BrewWithTheWrongReturnType_IsToldTheSignature()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("brew(power); brew(power);", brew: "delegate void Brew(int power);\n\n").Replace("int ApplyTwice", "void ApplyTwice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "void (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Brew must take an int and return an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewWithTwoParameters_IsToldTheSignature()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("return brew(power, power);", brew: "delegate int Brew(int a, int b);\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "int (int, int)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewDeclaredInsideTheCauldron_Passes()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(brew: "").Replace("static class Cauldron\n{\n", "static class Cauldron\n{\n    public delegate int Brew(int power);\n\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level19_CauldronNotStatic_IsToldItMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static class Cauldron", "class Cauldron");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Cauldron)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_DoubleOnDoubles_IsToldItMustTakeAnInt()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int Double(int p) { return p * 2; }", "double Double(double p) { return p * 2; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must be static, take an int and return an int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must be static, take an int and return an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_AddOneMissing_IsReported()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("AddOne", "Increase");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.AddOne(4)", "5", "no AddOne"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceMissing_IsReported()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("ApplyTwice", "Twice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "no ApplyTwice"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceReturningTheDelegateItself_IsExplained()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Cauldron("return brew;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("Cannot implicitly convert type 'Brew' to 'int'", error.Message);
+    }
+
+    [Fact]
+    public async Task Level19_PassingTheResultOfACallInsteadOfTheMethod_IsExplained()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int Demo() { return ApplyTwice(Double(3), 3); }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("cannot convert from 'int' to 'Brew'", error.Message);
+        Assert.Equal("The value is of type int, but Brew is needed here.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level19_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int Demo() { return ApplyTwice((a, b) => a + b, 3); }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Delegate 'Brew' does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("Brew", error.Explanation!.En);
+    }
 }
