@@ -24,6 +24,7 @@ internal static class ForbiddenApiChecker
         "System.Delegate",
         "System.TimeProvider",
         "System.Progress<T>",
+        "System.Lazy<T>",
         "System.Linq.ParallelEnumerable",
     ];
 

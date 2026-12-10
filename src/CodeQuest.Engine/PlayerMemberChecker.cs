@@ -134,10 +134,10 @@ internal static class PlayerMemberChecker
         };
     }
 
-    // The members the compiler generates for a record (ToString, Equals, GetHashCode) have no guard, so a record that
-    // could point to itself would recurse until the stack overflows. Without mutation (no set accessor, no field that
-    // is not readonly) and without `this` as a value while the record is built (`this.X` is fine), an instance cannot
-    // be stored inside itself.
+    // These are TEACHING rules (a record is immutable and does not hold itself), not the safety net: a record can still
+    // reach itself without a `this` token (`O = Me()` with `object Me() => this`, a boxed struct mutated through an
+    // interface). Safety comes from LoopGuardRewriter, which guards the members the compiler generates for records
+    // (EqualityContract, ToString, and the equality members of record structs) so that any cycle trips the guard.
     private static LocalizedText? RecordReasonToReject(SyntaxNode node) => node switch
     {
         AccessorDeclarationSyntax { RawKind: (int)SyntaxKind.SetAccessorDeclaration, Parent.Parent.Parent: RecordDeclarationSyntax }

@@ -213,6 +213,12 @@ internal sealed class StructSizeChecker
             return LimitInBytes;
         }
 
+        // `T?` with `T : struct` is Nullable<T>: it weighs what T weighs (the extra flag byte would push the biggest allowed T over the limit).
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [ITypeParameterSymbol] })
+        {
+            return LimitInBytes;
+        }
+
         if (BuiltInSize(type.SpecialType) is { } builtIn)
         {
             return builtIn;
