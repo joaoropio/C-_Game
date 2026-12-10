@@ -177,7 +177,7 @@ internal sealed partial class PlayerCompiler
     }
 
     // What the player declared: "Type.Member" for methods, fields and properties (a bare name could also be a library
-    // member, like string.Join or string.Length), and the enum names and members.
+    // member, like string.Join or string.Length), the enum names and members, and keys for types and delegates.
     private static HashSet<string> PlayerMemberNames(SyntaxTree tree, int lineOffset, int playerLineCount)
     {
         bool IsPlayers(SyntaxToken identifier) => identifier.GetLocation().GetLineSpan().StartLinePosition.Line is var line
@@ -197,7 +197,7 @@ internal sealed partial class PlayerCompiler
         var enums = nodes.OfType<EnumDeclarationSyntax>().Where(declaration => IsPlayers(declaration.Identifier)).ToList();
         var enumNames = enums.Select(declaration => EnumKey(declaration.Identifier.Text));
         var enumMembers = enums.SelectMany(declaration => declaration.Members.Select(member => $"{declaration.Identifier.Text}.{member.Identifier.Text}"));
-        return methods.Concat(properties).Concat(fields).Concat(enumNames).Concat(enumMembers).ToHashSet();
+        return methods.Concat(properties).Concat(fields).Concat(enumNames).Concat(enumMembers).Concat(DeclaredTypeKeys(nodes, IsPlayers)).ToHashSet();
     }
 
     private static string QualifiedName(SyntaxNode member, string name) =>
@@ -221,7 +221,7 @@ internal sealed partial class PlayerCompiler
             MissingNameErrorId => ExplainMissingName(diagnostic),
             MissingReturnErrorId => PlayerMessages.MissingReturn,
             UnassignedVariableErrorId => PlayerMessages.UnassignedVariable(SpanText(diagnostic)),
-            CannotConvertErrorId or CannotConvertImplicitlyErrorId => ExplainTypeMismatch(diagnostic),
+            CannotConvertErrorId or CannotConvertImplicitlyErrorId => ExplainNullableToValue(diagnostic) ?? ExplainTypeMismatch(diagnostic),
             CannotConvertArgumentErrorId =>
                 (insidePlayerCode ? null : ExplainMissingOverloadForType(diagnostic, playerMembers))
                     ?? ExplainTypeMismatch(diagnostic),
@@ -235,7 +235,7 @@ internal sealed partial class PlayerCompiler
             ObjectReferenceRequiredErrorId => ExplainObjectReferenceRequired(diagnostic, insidePlayerCode, playerMembers),
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
             OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers),
-            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode),
+            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers),
         };
 
     // An unknown name that is being called is a missing method, not a missing variable.

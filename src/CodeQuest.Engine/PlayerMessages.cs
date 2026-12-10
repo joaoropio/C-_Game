@@ -331,4 +331,38 @@ internal static class PlayerMessages
     public static readonly LocalizedText SpellFailedWhileRunning = new(
         "O feitiço falhou durante a execução.",
         "The spell failed while running.");
+
+    public static LocalizedText CannotInferTypeArguments(string method, IReadOnlyList<string> typeParameters) => typeParameters is [var only]
+        ? new LocalizedText(
+            $"Não consigo adivinhar o {only} de \"{method}\": escreve-o, {method}<int>(...)",
+            $"I can't guess the {only} of \"{method}\": write it out, {method}<int>(...)")
+        : new LocalizedText(
+            $"Não consigo adivinhar os tipos {string.Join(", ", typeParameters)} de \"{method}\": escreve-os, {method}<{Repeated("tipo", typeParameters.Count)}>(...)",
+            $"I can't guess the types {string.Join(", ", typeParameters)} of \"{method}\": write them out, {method}<{Repeated("type", typeParameters.Count)}>(...)");
+
+    private static string Repeated(string word, int count) => string.Join(", ", Enumerable.Repeat(word, count));
+
+    public static LocalizedText ConstraintNotMet(string owner, string typeParameter, string constraint, string argument) => new(
+        $"\"{owner}\" pede um {typeParameter} que seja {constraint}; \"{argument}\" não é.",
+        $"\"{owner}\" needs a {typeParameter} that is {constraint}; \"{argument}\" is not.");
+
+    public static LocalizedText LambdaParameterCount(string delegateName, int expected, int actual) => new(
+        $"\"{delegateName}\" recebe {expected} {(expected == 1 ? "parâmetro" : "parâmetros")}, mas a lambda tem {actual}.",
+        $"\"{delegateName}\" takes {expected} {(expected == 1 ? "parameter" : "parameters")}, but the lambda has {actual}.");
+
+    public static LocalizedText EventOutsideItsClass(string type, string name) => new(
+        $"Fora da classe \"{type}\" só podes fazer += ou -= no evento \"{name}\".",
+        $"Outside the class \"{type}\" you can only use += or -= on the event \"{name}\".");
+
+    public static LocalizedText NullableToValue(string expression, string nullableType, string fallback) => new(
+        $"\"{expression}\" pode ser null ({nullableType}): usa {expression} ?? {fallback} ou {expression}.Value.",
+        $"\"{expression}\" can be null ({nullableType}): use {expression} ?? {fallback} or {expression}.Value.");
+
+    public static LocalizedText InitOnlyChangedLater(string property) => new(
+        $"\"{property}\" só se define ao criar o objeto (init): usa with para fazer uma cópia mudada.",
+        $"\"{property}\" can only be set when the object is created (init): use with to make a changed copy.");
+
+    public static LocalizedText InitOnlyChangedLaterInClass(string property, string type) => new(
+        $"\"{property}\" só se define ao criar o objeto (init): escreve-o no new (new {type} {{ {property} = ... }}) ou troca o init por set.",
+        $"\"{property}\" can only be set when the object is created (init): set it in the new (new {type} {{ {property} = ... }}) or change init to set.");
 }

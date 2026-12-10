@@ -1,0 +1,338 @@
+using CodeQuest.Core.Running;
+using CodeQuest.Engine;
+
+namespace CodeQuest.Tests.Engine;
+
+// World 4: friendly explanations for the mistakes of generics, delegates, events, records and nullable values.
+// "Hidden" cases are raised by the Validation (no line); the others sit in the player's own code (with a line).
+// Every rule has negative tests: it must not fire for look-alike errors or in the earlier worlds.
+public class IntermediateErrorExplanationTests
+{
+    private const string Template = "// {{PLAYER_CODE}}";
+
+    private readonly PlayerCompiler _compiler = new();
+
+    private static string Validation(string probe) => $$"""
+        public static class Validation
+        {
+            public static global::System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run()
+            {
+                yield return ("case", "1", global::System.Convert.ToString(Probe(), global::System.Globalization.CultureInfo.InvariantCulture)!);
+            }
+
+            private static object Probe()
+            {
+                {{probe}}
+            }
+        }
+        """;
+
+    private IReadOnlyList<CompilationError> Errors(string playerCode, string probe = "return 1;", int world = 4) =>
+        _compiler.Compile(new RunRequest(Template, playerCode, Validation(probe), world)).Errors;
+
+    private CompilationError Explained(string playerCode, bool insidePlayerCode = true, string probe = "return 1;", int world = 4) =>
+        Assert.Single(Errors(playerCode, probe, world), error => (error.Line is not null) == insidePlayerCode);
+
+    private static void AssertExplained(CompilationError error, string en, string pt)
+    {
+        Assert.Equal(en, error.Explanation!.En);
+        Assert.Equal(pt, error.Explanation.Pt);
+    }
+
+    // CS0411
+
+    private const string Larger = "static class S { public static T Larger<T>(T a, T b) => a; static void M() { var x = Larger(1, \"a\"); } }";
+
+    [Fact]
+    public void CannotInferTypeArguments_InPlayerCode_Explained()
+    {
+        var error = Explained(Larger);
+
+        AssertExplained(
+            error,
+            "I can't guess the T of \"Larger\": write it out, Larger<int>(...)",
+            "Não consigo adivinhar o T de \"Larger\": escreve-o, Larger<int>(...)");
+        Assert.Equal(1, error.Line);
+    }
+
+    [Fact]
+    public void CannotInferTypeArguments_RaisedByValidation_Explained() =>
+        AssertExplained(
+            Explained("static class S { public static T Make<T>() => default!; }", insidePlayerCode: false, probe: "return S.Make();"),
+            "I can't guess the T of \"Make\": write it out, Make<int>(...)",
+            "Não consigo adivinhar o T de \"Make\": escreve-o, Make<int>(...)");
+
+    [Fact]
+    public void CannotInferTypeArguments_WithTwoTypeParameters_ListsBoth() =>
+        AssertExplained(
+            Explained("static class S { public static string Show<A, B>() => \"\"; static void M() { Show(); } }"),
+            "I can't guess the types A, B of \"Show\": write them out, Show<type, type>(...)",
+            "Não consigo adivinhar os tipos A, B de \"Show\": escreve-os, Show<tipo, tipo>(...)");
+
+    // A library method that cannot infer its types is not the player's generic: no explanation.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void CannotInferTypeArguments_OfALibraryMethod_NotExplained(int world)
+    {
+        var error = Explained("class U { static void M() { var e = Enumerable.Empty(); } }", world: world);
+
+        Assert.Contains("cannot be inferred", error.Message);
+        Assert.Null(error.Explanation);
+    }
+
+    // CS0311, CS0314, CS0315
+
+    private const string Rock = "class Rock { }\n";
+
+    [Fact]
+    public void ConstraintNotMet_ByAMethodCall_Explained() =>
+        AssertExplained(
+            Explained(Rock + "static class S { public static T Larger<T>(T a, T b) where T : IComparable<T> => a; static void M() { var x = Larger(new Rock(), new Rock()); } }"),
+            "\"Larger\" needs a T that is IComparable<T>; \"Rock\" is not.",
+            "\"Larger\" pede um T que seja IComparable<T>; \"Rock\" não é.");
+
+    [Fact]
+    public void ConstraintNotMet_ByAGenericClass_Explained() =>
+        AssertExplained(
+            Explained(Rock + "class Shelf<T> where T : IComparable<T> { }\nclass U { Shelf<Rock> s = null!; }"),
+            "\"Shelf\" needs a T that is IComparable<T>; \"Rock\" is not.",
+            "\"Shelf\" pede um T que seja IComparable<T>; \"Rock\" não é.");
+
+    [Fact]
+    public void ConstraintNotMet_ByABoxedValueType_Explained() =>
+        AssertExplained(
+            Explained("class Beast { }\nclass Shelf<T> where T : Beast { }\nclass U { Shelf<int> s = null!; }"),
+            "\"Shelf\" needs a T that is Beast; \"int\" is not.",
+            "\"Shelf\" pede um T que seja Beast; \"int\" não é.");
+
+    [Fact]
+    public void ConstraintNotMet_ByAnotherTypeParameter_Explained() =>
+        AssertExplained(
+            Explained("class Shelf<T> where T : IComparable<T> { }\nclass U<V> { Shelf<V> s = null!; }"),
+            "\"Shelf\" needs a T that is IComparable<T>; \"V\" is not.",
+            "\"Shelf\" pede um T que seja IComparable<T>; \"V\" não é.");
+
+    [Fact]
+    public void ConstraintNotMet_RaisedByValidation_Explained() =>
+        AssertExplained(
+            Explained(
+                Rock + "static class S { public static T Larger<T>(T a, T b) where T : IComparable<T> => a; }",
+                insidePlayerCode: false,
+                probe: "return S.Larger(new Rock(), new Rock());"),
+            "\"Larger\" needs a T that is IComparable<T>; \"Rock\" is not.",
+            "\"Larger\" pede um T que seja IComparable<T>; \"Rock\" não é.");
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ConstraintNotMet_OfALibraryMethod_NotExplained(int world)
+    {
+        var error = Explained("class U { static void M() { var values = Enum.GetValues<int>(); } }", world: world);
+
+        Assert.Contains("cannot be used as type parameter", error.Message);
+        Assert.Null(error.Explanation);
+    }
+
+    // CS1593
+
+    private const string Brew = "delegate int Brew(int p);\n";
+
+    [Fact]
+    public void LambdaWithWrongParameterCount_ForAPlayerDelegate_Explained()
+    {
+        var error = Explained(Brew + "class U { static int Run(Brew b) => b(1); static int M() => Run((x, y) => x); }");
+
+        AssertExplained(
+            error,
+            "\"Brew\" takes 1 parameter, but the lambda has 2.",
+            "\"Brew\" recebe 1 parâmetro, mas a lambda tem 2.");
+        Assert.Equal(2, error.Line);
+    }
+
+    [Fact]
+    public void LambdaWithWrongParameterCount_WithASingleParameterAndNoneExpected_Explained() =>
+        AssertExplained(
+            Explained("class U { System.Action a = x => { }; }"),
+            "\"Action\" takes 0 parameters, but the lambda has 1.",
+            "\"Action\" recebe 0 parâmetros, mas a lambda tem 1.");
+
+    [Fact]
+    public void LambdaWithWrongParameterCount_ForFunc_Explained() =>
+        AssertExplained(
+            Explained("class U { System.Func<int, int> f = (a, b, c) => a; }"),
+            "\"Func<int, int>\" takes 1 parameter, but the lambda has 3.",
+            "\"Func<int, int>\" recebe 1 parâmetro, mas a lambda tem 3.");
+
+    [Fact]
+    public void LambdaWithWrongParameterCount_InALinqCallOfWorldThree_Explained() =>
+        AssertExplained(
+            Explained("class U { static int M() { var xs = new List<int>(); return xs.Where((a, b, c) => true).Count(); } }", world: 3),
+            "\"Func<int, bool>\" takes 1 parameter, but the lambda has 3.",
+            "\"Func<int, bool>\" recebe 1 parâmetro, mas a lambda tem 3.");
+
+    [Fact]
+    public void LambdaWithWrongParameterCount_RaisedByValidation_Explained() =>
+        AssertExplained(
+            Explained(Brew + "static class S { public static int Run(Brew b) => b(1); }", insidePlayerCode: false, probe: "return S.Run((x, y) => x);"),
+            "\"Brew\" takes 1 parameter, but the lambda has 2.",
+            "\"Brew\" recebe 1 parâmetro, mas a lambda tem 2.");
+
+    // Calling a delegate with the wrong number of arguments, or writing an anonymous method, is not a lambda mistake.
+    [Theory]
+    [InlineData(4, "delegate int Brew(int p);\nclass U { static int Run(Brew b) => b(1, 2); }")]
+    [InlineData(3, "class U { static int Run(System.Func<int, int> f) => f(1, 2); }")]
+    [InlineData(4, "class U { System.Action a = delegate(int x) { }; }")]
+    public void WrongDelegateParameterCount_NotALambda_NotExplained(int world, string playerCode)
+    {
+        var error = Explained(playerCode, world: world);
+
+        Assert.Contains("does not take", error.Message);
+        Assert.Null(error.Explanation);
+    }
+
+    // CS0070
+
+    [Theory]
+    [InlineData("b.Rang = null;")]
+    [InlineData("b.Rang();")]
+    [InlineData("b.Rang = () => { };")]
+    public void EventUsedFromOutsideItsClass_Explained(string statement)
+    {
+        var error = Explained("class Bell { public event System.Action? Rang; }\nclass U { static void M() { var b = new Bell(); " + statement + " } }");
+
+        AssertExplained(
+            error,
+            "Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".",
+            "Fora da classe \"Bell\" só podes fazer += ou -= no evento \"Rang\".");
+        Assert.Equal(2, error.Line);
+    }
+
+    [Fact]
+    public void EventInvokedByADerivedClass_Explained() =>
+        AssertExplained(
+            Explained("class Bell { public event System.Action? Rang; }\nclass Gong : Bell { void M() { Rang(); } }"),
+            "Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".",
+            "Fora da classe \"Bell\" só podes fazer += ou -= no evento \"Rang\".");
+
+    [Fact]
+    public void EventSubscribedFromOutsideAndRaisedInside_CompilesWithoutErrors() =>
+        Assert.Empty(Errors(
+            "class Bell { public event System.Action? Rang; public void Ring() { Rang = null; Rang?.Invoke(); } }\nclass U { static void M() { var b = new Bell(); b.Rang += () => { }; b.Rang -= () => { }; } }"));
+
+    // A plain field that is not an event stays assignable, and a read-only property keeps its own explanation.
+    [Fact]
+    public void AssigningAReadOnlyProperty_KeepsItsOwnExplanation() =>
+        Assert.Equal(
+            "\"Name\" can't be changed here: it has no set (or its set is private).",
+            Explained("class P { public string Name { get; } = \"\"; }\nclass U { static void M() { var p = new P(); p.Name = \"b\"; } }").Explanation!.En);
+
+    // CS0266 and CS0029 from int? to int
+
+    [Theory]
+    [InlineData("static int M(int? power) { int x = power; return x; }")]
+    [InlineData("static int M(int? power) { return power; }")]
+    public void NullableValueUsedAsItsValueType_Explained(string method)
+    {
+        var error = Explained("class U { " + method + " }", world: 4);
+
+        AssertExplained(
+            error,
+            "\"power\" can be null (int?): use power ?? 0 or power.Value.",
+            "\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.");
+        Assert.Equal(1, error.Line);
+    }
+
+    [Fact]
+    public void NullableValueUsedAsItsValueType_InWorldThree_Explained() =>
+        AssertExplained(
+            Explained("class U { static int M(int? power) { int x = power; return x; } }", world: 3),
+            "\"power\" can be null (int?): use power ?? 0 or power.Value.",
+            "\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.");
+
+    [Fact]
+    public void NullableMemberUsedAsItsValueType_ExplainedWithTheMemberPath() =>
+        AssertExplained(
+            Explained("class P { public int? Power; }\nclass U { static int M(P p) { return p.Power; } }"),
+            "\"p.Power\" can be null (int?): use p.Power ?? 0 or p.Power.Value.",
+            "\"p.Power\" pode ser null (int?): usa p.Power ?? 0 ou p.Power.Value.");
+
+    [Fact]
+    public void NullableStructUsedAsItsStruct_SuggestsDefault() =>
+        AssertExplained(
+            Explained("struct Rune { }\nclass U { static Rune M(Rune? r) { return r; } }"),
+            "\"r\" can be null (Rune?): use r ?? default or r.Value.",
+            "\"r\" pode ser null (Rune?): usa r ?? default ou r.Value.");
+
+    // Only Nullable<T> to T: other conversions keep the generic type message.
+    [Theory]
+    [InlineData("static void M(int? power) { long x = power; }", "int?", "long")]
+    [InlineData("static void M(double power) { int x = power; }", "double", "int")]
+    [InlineData("static void M() { int x = 5.5; }", "double", "int")]
+    public void OtherTypeMismatches_KeepTheTypeMessage(string method, string from, string to)
+    {
+        var error = Explained("class U { " + method + " }");
+
+        Assert.Equal($"is of type {from}, but {to} is needed here.", error.Explanation!.En[(error.Explanation.En.IndexOf("is of type", StringComparison.Ordinal))..]);
+    }
+
+    [Fact]
+    public void NullableValueInAnExpression_KeepsTheTypeMessage()
+    {
+        var error = Explained("class U { static int M(int? power) { int x = power + 1; return x; } }");
+
+        Assert.DoesNotContain("can be null", error.Explanation!.En);
+    }
+
+    // CS8852
+
+    [Theory]
+    [InlineData("record P(string Name);", "new P(\"a\")")]
+    [InlineData("readonly record struct P(string Name);", "new P(\"a\")")]
+    [InlineData("struct P { public string Name { get; init; } }", "new P()")]
+    public void InitPropertyChangedAfterCreation_OfARecordOrStruct_SuggestsWith(string declaration, string creation)
+    {
+        var error = Explained(declaration + "\nclass U { static void M() { var p = " + creation + "; p.Name = \"b\"; } }");
+
+        AssertExplained(
+            error,
+            "\"Name\" can only be set when the object is created (init): use with to make a changed copy.",
+            "\"Name\" só se define ao criar o objeto (init): usa with para fazer uma cópia mudada.");
+        Assert.Equal(2, error.Line);
+    }
+
+    // `with` only exists for records and structs, so a plain class gets the advice that works for it.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void InitPropertyChangedAfterCreation_OfAClass_SuggestsTheInitializer(int world) =>
+        AssertExplained(
+            Explained("class P { public string Name { get; init; } = \"\"; }\nclass U { static void M() { var p = new P(); p.Name = \"b\"; } }", world: world),
+            "\"Name\" can only be set when the object is created (init): set it in the new (new P { Name = ... }) or change init to set.",
+            "\"Name\" só se define ao criar o objeto (init): escreve-o no new (new P { Name = ... }) ou troca o init por set.");
+
+    [Fact]
+    public void InitPropertyChangedInsideItsClass_Explained() =>
+        AssertExplained(
+            Explained("class P { public string Name { get; init; } = \"\"; void M() { Name = \"b\"; } }"),
+            "\"Name\" can only be set when the object is created (init): set it in the new (new P { Name = ... }) or change init to set.",
+            "\"Name\" só se define ao criar o objeto (init): escreve-o no new (new P { Name = ... }) ou troca o init por set.");
+
+    [Fact]
+    public void InitPropertyChangedByValidation_Explained() =>
+        AssertExplained(
+            Explained("record P(string Name);", insidePlayerCode: false, probe: "var p = new P(\"a\"); p.Name = \"b\"; return 1;"),
+            "\"Name\" can only be set when the object is created (init): use with to make a changed copy.",
+            "\"Name\" só se define ao criar o objeto (init): usa with para fazer uma cópia mudada.");
+
+    [Fact]
+    public void InitPropertyInAnObjectInitializer_CompilesWithoutErrors() =>
+        Assert.Empty(Errors("record P(string Name);\nclass U { static P M() { var p = new P(\"a\") with { Name = \"b\" }; return new P(\"c\") { Name = \"d\" }; } }"));
+
+    // CS8509 is a warning (the switch is not exhaustive): it is not an error, so nothing is explained or blocked.
+    [Fact]
+    public void NonExhaustiveSwitchExpression_IsOnlyAWarning() =>
+        Assert.Empty(Errors("enum Color { Red, Blue }\nclass U { static int M(Color c) => c switch { Color.Red => 1 }; }"));
+}
