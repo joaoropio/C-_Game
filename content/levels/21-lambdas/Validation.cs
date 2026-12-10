@@ -92,7 +92,7 @@ public static class Validation
 
         if (fitting.Count == 0)
         {
-            return (null, named.Count == 0 ? $"no {name}"
+            return (null, named.Count == 0 ? (HasOtherMember(charms, name) ? $"{name} must be a method" : $"no {name}")
                 : named.Exists(method => method.IsGenericMethodDefinition) ? $"{name} must not be generic"
                 : $"{name} must take {wanted}");
         }
@@ -103,6 +103,9 @@ public static class Validation
             : !found.IsStatic ? (null, $"{name} must be static")
             : (found, null);
     }
+
+    private static bool HasOtherMember(global::System.Type charms, string name) =>
+        charms.GetField(name, Members) is not null || charms.GetProperty(name, Members) is not null;
 
     private static bool SameTypes(global::System.Reflection.ParameterInfo[] actual, global::System.Type[] wanted)
     {
@@ -188,19 +191,19 @@ public static class Validation
     }
 
     private static global::System.Func<int, int> Multiplier(int factor) =>
-        (global::System.Func<int, int>)Create(Usable("Multiplier", typeof(global::System.Func<int, int>), typeof(int)), "Multiplier", factor);
+        (global::System.Func<int, int>)Create(Usable("Multiplier", typeof(global::System.Func<int, int>), typeof(int)), "Multiplier", "a function", factor);
 
     private static global::System.Func<int, bool> Above(int limit) =>
-        (global::System.Func<int, bool>)Create(Usable("Above", typeof(global::System.Func<int, bool>), typeof(int)), "Above", limit);
+        (global::System.Func<int, bool>)Create(Usable("Above", typeof(global::System.Func<int, bool>), typeof(int)), "Above", "a function", limit);
 
     // What the player's method returns; a function that is not there (null) is a shape problem, not a crash.
-    private static object Create(global::System.Reflection.MethodInfo method, string name, params object?[] arguments) =>
-        method.Invoke(null, arguments) ?? throw new ShapeException($"{name} returned null instead of a function");
+    private static object Create(global::System.Reflection.MethodInfo method, string name, string expected, params object?[] arguments) =>
+        method.Invoke(null, arguments) ?? throw new ShapeException($"{name} returned null instead of {expected}");
 
     private static global::System.Collections.Generic.List<int> ApplyTo(global::System.Collections.Generic.List<int> items, global::System.Func<int, int> f)
     {
         var method = Usable("Apply", typeof(global::System.Collections.Generic.List<int>), typeof(global::System.Collections.Generic.List<int>), typeof(global::System.Func<int, int>));
-        return (global::System.Collections.Generic.List<int>)Create(method, "Apply", items, f);
+        return (global::System.Collections.Generic.List<int>)Create(method, "Apply", "a list", items, f);
     }
 
     private static string CallFunction(global::System.Func<int, int> function, int argument) =>

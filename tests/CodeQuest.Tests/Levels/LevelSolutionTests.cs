@@ -3297,6 +3297,7 @@ public class LevelSolutionTests
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
         Assert.Contains("Cannot implicitly convert type 'int' to 'System.Func<int, int>'", error.Message);
+        Assert.Contains("The value is of type int, but", error.Explanation?.En);
     }
 
     [Fact]
@@ -3309,6 +3310,7 @@ public class LevelSolutionTests
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
         Assert.Contains("'x' does not exist", error.Message);
+        Assert.Contains("declare the variable \"x\"", error.Explanation?.En);
     }
 
     [Fact]
@@ -3853,5 +3855,30 @@ public class LevelSolutionTests
         var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(flask)));
 
         Assert.Contains(new CheckOutcome("typeof(Flask<>).Take returns", "T", "Item"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningNull_IsToldItReturnedNoList()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(apply: "return null!;")));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply returned null instead of a list"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("Multiplier", "12", MultiplierThreeCase)]
+    [InlineData("Above", "true", "Charms.Above(10)(11)")]
+    public async Task Level21_FunctionNameUsedForAField_IsToldItMustBeAMethod(string name, string expected, string checkCase)
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Func<int, int> Multiplier(int factor)", "Func<int, int> Scale(int factor)")
+            .Replace("Func<int, bool> Above(int limit)", "Func<int, bool> Beyond(int limit)")
+            .Replace("\n}", "\n    public static int " + name + ";\n}");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(checkCase, expected, name + " must be a method"), result.Checks);
     }
 }

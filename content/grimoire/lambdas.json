@@ -4,7 +4,7 @@
   "title": { "pt": "Lambdas", "en": "Lambdas" },
   "whatItIs": {
     "pt": "Uma lambda é uma função sem nome escrita no sítio onde é precisa, com a seta =>: parâmetros à esquerda, resultado à direita (n => n + 1). Guarda-se num tipo de delegate, normalmente Func<...> (devolve um valor; o último tipo é o do resultado) ou Action<...> (não devolve nada). Uma lambda pode usar as variáveis à sua volta e leva-as consigo, mesmo depois de o método acabar: é uma closure, e cada chamada que a cria dá uma função com os seus próprios valores. O corpo é uma expressão ou um bloco com return.",
-    "en": "A lambda is a function without a name written right where it is needed, with the arrow =>: parameters on the left, line on the right (n => n + 1). It is stored in a delegate type, usually Func<...> (returns a value; the last type is the line) or Action<...> (returns nothing). A lambda can use the variables around it and takes them along, even after the method has ended: it is a closure, and each call that creates one gives a function with its own values. The body is an expression or a block with return."
+    "en": "A lambda is a function without a name written right where it is needed, with the arrow =>: parameters on the left, result on the right (n => n + 1). It is stored in a delegate type, usually Func<...> (returns a value; the last type is the result) or Action<...> (returns nothing). A lambda can use the variables around it and takes them along, even after the method has ended: it is a closure, and each call that creates one gives a function with its own values. The body is an expression or a block with return."
   },
   "syntax": {
     "pt": "Func<int, int> maisUm = n => n + 1;\nFunc<int, int, int> soma = (a, b) => a + b;\nFunc<int, bool> par = n => n % 2 == 0;\n\nstatic Func<int, int> Somador(int passo)\n{\n    return n => n + passo;\n}\n\n// maisUm(4)  ->  5\n// Somador(10)(1)  ->  11",
@@ -18,7 +18,7 @@
     },
     {
       "pt": "Devolver o resultado em vez da função: return factor * 2; devolve um int, mas o método promete uma função. Devolve a lambda: return x => x * factor;.",
-      "en": "Returning the line instead of the function: return factor * 2; returns an int, but the method promises a function. Return the lambda: return x => x * factor;."
+      "en": "Returning the result instead of the function: return factor * 2; returns an int, but the method promises a function. Return the lambda: return x => x * factor;."
     },
     {
       "pt": "Esquecer que a função vive para lá do método: guardar o valor num campo static partilhado em vez de o deixar na lambda faz com que duas funções se atrapalhem. A variável do método (o parâmetro) já fica guardada na lambda.",
