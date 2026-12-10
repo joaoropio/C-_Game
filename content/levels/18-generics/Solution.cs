@@ -1,5 +1,3 @@
-using System;
-
 class Flask<T>
 {
     private T? item;

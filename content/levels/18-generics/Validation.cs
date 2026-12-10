@@ -17,6 +17,7 @@ public static class Validation
         yield return Flask<int>("true", ("Put", 5), ("Take", null), ("IsEmpty", null));
         yield return Flask<int>("throws InvalidOperationException", ("Take", null));
         yield return Flask<int>("throws InvalidOperationException", ("Put", 5), ("Take", null), ("Take", null));
+        yield return Independent();
 
         yield return Flask<string>("\"moon\"", ("Put", "moon"), ("Take", null));
         yield return Flask<string>("\"sun\"", ("Put", "sun"), ("Take", null));
@@ -24,9 +25,11 @@ public static class Validation
         yield return Flask<string>("throws InvalidOperationException", ("Take", null));
 
         yield return Flask<double>("2.5", ("Put", 2.5), ("Take", null));
+        yield return SameArray();
 
         yield return Larger(3, 7, "7");
         yield return Larger(9, 4, "9");
+        yield return Larger(10, 9, "10");
         yield return Larger("ant", "bee", "\"bee\"");
         yield return Larger("pear", "apple", "\"pear\"");
         yield return Larger(1.5, 0.5, "1.5");
@@ -39,25 +42,89 @@ public static class Validation
 
     private static global::System.Type? ShelfType() => typeof(Validation).Assembly.GetType("Shelf");
 
+    // Why there is no Flask<T> to use, or null when there is one.
+    private static string? FlaskProblem()
+    {
+        if (FlaskDefinition() is not null)
+        {
+            return null;
+        }
+
+        foreach (var type in typeof(Validation).Assembly.GetTypes())
+        {
+            if (type.Name == "Flask")
+            {
+                return "not generic";
+            }
+
+            if (type.Name.StartsWith("Flask`", global::System.StringComparison.Ordinal))
+            {
+                return "Flask must have exactly one type parameter";
+            }
+        }
+
+        return "no Flask";
+    }
+
     private static string FlaskKind() =>
-        FlaskDefinition() is { } flask ? (flask.IsValueType ? "generic struct" : "generic class")
-        : typeof(Validation).Assembly.GetType("Flask") is not null ? "not generic"
-        : "no Flask";
+        FlaskProblem() ?? (FlaskDefinition()!) switch
+        {
+            { IsAbstract: true, IsSealed: true } => "static class: Flask must be a plain class",
+            { IsAbstract: true } => "abstract class: Flask must be a plain class",
+            { IsValueType: true } => "generic struct",
+            _ => "generic class",
+        };
+
+    // What stops every Flask check: the problem with the declaration, worded for a check that uses the flask.
+    private static string? FlaskUnusable() => FlaskProblem() switch
+    {
+        "not generic" => "Flask is not generic",
+        "no Flask" => "no Flask<T>",
+        { } problem => problem,
+        null => FlaskDefinition()!.IsAbstract ? (FlaskDefinition()!.IsSealed ? "Flask is static: it must be a plain class" : "Flask is abstract: it must be a plain class") : null,
+    };
+
+    private static global::System.Collections.Generic.List<global::System.Reflection.MethodInfo> Methods(global::System.Type type, string name, int parameters)
+    {
+        var found = new global::System.Collections.Generic.List<global::System.Reflection.MethodInfo>();
+        foreach (var method in type.GetMethods(Members))
+        {
+            if (method.Name == name && method.GetParameters().Length == parameters)
+            {
+                found.Add(method);
+            }
+        }
+
+        return found;
+    }
 
     private static string FlaskPutParameter()
     {
-        if (FlaskDefinition() is not { } flask)
+        if (FlaskProblem() is { } problem)
         {
-            return FlaskKind();
+            return problem;
         }
 
-        var parameters = flask.GetMethod("Put", Members)?.GetParameters();
-        return parameters is [var only] ? TypeName(only.ParameterType) : "no Put with one parameter";
+        var puts = Methods(FlaskDefinition()!, "Put", 1);
+        if (puts.Count == 0)
+        {
+            return "no Put with one parameter";
+        }
+
+        foreach (var put in puts)
+        {
+            if (put.GetParameters()[0].ParameterType.IsGenericParameter)
+            {
+                return "T";
+            }
+        }
+
+        return TypeName(puts[0].GetParameters()[0].ParameterType);
     }
 
     private static string FlaskTakeReturns() =>
-        FlaskDefinition() is not { } flask ? FlaskKind()
-        : flask.GetMethod("Take", global::System.Type.EmptyTypes) is { } take ? TypeName(take.ReturnType)
+        FlaskProblem() is { } problem ? problem
+        : FlaskDefinition()!.GetMethod("Take", global::System.Type.EmptyTypes) is { } take ? TypeName(take.ReturnType)
         : "no Take()";
 
     private static string ShelfKind() =>
@@ -67,13 +134,39 @@ public static class Validation
         : shelf.IsAbstract ? "abstract class"
         : "class";
 
-    private static global::System.Reflection.MethodInfo? LargerMethod() => ShelfType()?.GetMethod("Larger", Members);
+    // The generic Larger<T>(T, T) if there is one (a non-generic overload beside it is harmless); two candidates are a problem.
+    private static (global::System.Reflection.MethodInfo? Method, string? Problem) FindLarger()
+    {
+        if (ShelfType() is not { } shelf)
+        {
+            return (null, "no Shelf");
+        }
+
+        var all = Methods(shelf, "Larger", 2);
+        var generic = new global::System.Collections.Generic.List<global::System.Reflection.MethodInfo>();
+        foreach (var method in all)
+        {
+            if (method.IsGenericMethodDefinition && method.GetGenericArguments().Length == 1)
+            {
+                generic.Add(method);
+            }
+        }
+
+        var candidates = generic.Count > 0 ? generic : all;
+        return candidates.Count switch
+        {
+            0 => (null, "no Larger"),
+            1 => (candidates[0], null),
+            _ => (null, "two Larger methods: keep only one"),
+        };
+    }
 
     private static string LargerConstraint()
     {
-        if (LargerMethod() is not { } larger)
+        var (larger, problem) = FindLarger();
+        if (larger is null)
         {
-            return ShelfType() is null ? "no Shelf" : "no Larger";
+            return problem!;
         }
 
         if (!larger.IsGenericMethodDefinition)
@@ -132,31 +225,16 @@ public static class Validation
 
     private static string RunFlask(global::System.Type element, (string Member, object? Argument)[] steps)
     {
-        var definition = FlaskDefinition();
-        if (definition is null)
+        if (Create(element, out var problem) is not { } flask)
         {
-            return FlaskKind() == "not generic" ? "Flask is not generic" : "no Flask<T>";
-        }
-
-        object flask;
-        try
-        {
-            flask = global::System.Activator.CreateInstance(definition.MakeGenericType(element))!;
-        }
-        catch (global::System.ArgumentException)
-        {
-            return $"Flask<{TypeName(element)}> is not allowed: check the constraint of T";
-        }
-        catch (global::System.MissingMethodException)
-        {
-            return "Flask needs a public constructor without parameters";
+            return problem!;
         }
 
         var result = "ok";
         foreach (var step in steps)
         {
             result = Member(flask, element, step);
-            if (result.StartsWith("throws", global::System.StringComparison.Ordinal))
+            if (result.StartsWith("throws", global::System.StringComparison.Ordinal) || (step.Member == "Put" && result != "null"))
             {
                 return result;
             }
@@ -165,13 +243,81 @@ public static class Validation
         return result;
     }
 
+    private static object? Create(global::System.Type element, out string? problem)
+    {
+        problem = FlaskUnusable();
+        if (problem is not null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return global::System.Activator.CreateInstance(FlaskDefinition()!.MakeGenericType(element));
+        }
+        catch (global::System.ArgumentException)
+        {
+            problem = $"Flask<{TypeName(element)}> is not allowed: check the constraint of T";
+        }
+        catch (global::System.MissingMethodException)
+        {
+            problem = "Flask needs a public constructor without parameters";
+        }
+
+        return null;
+    }
+
+    // Two flasks of the same type must not share their content.
+    private static (string Case, string Expected, string Actual) Independent()
+    {
+        const string text = "var f = new Flask<int>(); f.Put(1); new Flask<int>().IsEmpty";
+        if (Create(typeof(int), out var problem) is not { } first || Create(typeof(int), out problem) is not { } second)
+        {
+            return (text, "true", problem!);
+        }
+
+        var put = Member(first, typeof(int), ("Put", 1));
+        return (text, "true", put == "null" ? Member(second, typeof(int), ("IsEmpty", null)) : put);
+    }
+
+    // What goes in comes out: the same array, not a copy or a text.
+    private static (string Case, string Expected, string Actual) SameArray()
+    {
+        const string text = "var f = new Flask<int[]>(); var a = new[] { 1, 2 }; f.Put(a); f.Take() is a";
+        if (Create(typeof(int[]), out var problem) is not { } flask)
+        {
+            return (text, "true", problem!);
+        }
+
+        var array = new[] { 1, 2 };
+        var put = Member(flask, typeof(int[]), ("Put", array));
+        if (put != "null")
+        {
+            return (text, "true", put);
+        }
+
+        if (flask.GetType().GetMethod("Take", global::System.Type.EmptyTypes) is not { } take)
+        {
+            return (text, "true", "no Take()");
+        }
+
+        try
+        {
+            return (text, "true", ReferenceEquals(take.Invoke(flask, null), array) ? "true" : "false");
+        }
+        catch (global::System.Reflection.TargetInvocationException failure) when (!global::__LoopGuard.Tripped)
+        {
+            return (text, "true", $"throws {failure.InnerException!.GetType().Name}");
+        }
+    }
+
     private static string Member(object flask, global::System.Type element, (string Member, object? Argument) step)
     {
         var type = flask.GetType();
         switch (step.Member)
         {
             case "Put":
-                return type.GetMethod("Put", [element]) is { } put ? Invoke(put, flask, step.Argument) : $"no Put({TypeName(element)})";
+                return PutMember(type, element, flask, step.Argument);
             case "Take":
                 return type.GetMethod("Take", global::System.Type.EmptyTypes) is { } take ? Invoke(take, flask) : "no Take()";
             default:
@@ -180,19 +326,38 @@ public static class Validation
                     return Invoke(property.GetMethod!, flask);
                 }
 
-                return type.GetField("IsEmpty", Members) is { } field
-                    ? Shown(field.GetValue(flask))
-                    : type.GetMethod("IsEmpty", global::System.Type.EmptyTypes) is not null ? "IsEmpty is a method: write it without ()" : "no IsEmpty";
+                return type.GetField("IsEmpty", Members) is not null ? "IsEmpty is a field: make it a property"
+                    : type.GetMethod("IsEmpty", global::System.Type.EmptyTypes) is not null ? "IsEmpty is a method: write it without ()"
+                    : "no IsEmpty";
         }
+    }
+
+    private static string PutMember(global::System.Type type, global::System.Type element, object flask, object? argument)
+    {
+        var accepting = new global::System.Collections.Generic.List<global::System.Reflection.MethodInfo>();
+        foreach (var put in Methods(type, "Put", 1))
+        {
+            if (put.GetParameters()[0].ParameterType == element)
+            {
+                accepting.Add(put);
+            }
+        }
+
+        return accepting.Count switch
+        {
+            0 => $"no Put({TypeName(element)})",
+            1 => Invoke(accepting[0], flask, argument),
+            _ => $"two Put({TypeName(element)}) methods: keep only one",
+        };
     }
 
     private static (string Case, string Expected, string Actual) Larger<T>(T a, T b, string expected)
     {
-        var method = LargerMethod();
+        var (method, problem) = FindLarger();
         string actual;
         if (method is null)
         {
-            actual = ShelfType() is null ? "no Shelf" : "no Larger";
+            actual = problem!;
         }
         else if (!method.IsGenericMethodDefinition)
         {
@@ -237,6 +402,7 @@ public static class Validation
 
     private static string TypeName(global::System.Type type) =>
         type.IsGenericParameter ? "T"
+        : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
         : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type == typeof(int) ? "int"
         : type == typeof(string) ? "string"

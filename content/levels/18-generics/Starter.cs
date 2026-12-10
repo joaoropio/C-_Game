@@ -1,6 +1,6 @@
 class Flask
 {
-    public bool IsEmpty = true;
+    public bool IsEmpty => true;
 
     public void Put(object item)
     {
