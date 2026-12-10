@@ -1,0 +1,29 @@
+{
+  "id": "events",
+  "world": 4,
+  "title": { "pt": "Eventos", "en": "Events" },
+  "whatItIs": {
+    "pt": "Um evento é uma lista de métodos à espera de um aviso. Declara-se com a palavra event à frente de um tipo de delegate (Action, Action<int>, ...). Quem está de fora subscreve com += e desiste com -=; quem declara o evento anuncia-o, chamando-o como um método, normalmente com ?.Invoke(...) porque sem subscritores o evento é null. O publicador não sabe quem escuta e os subscritores decidem o que fazer. Ao contrário de um simples campo de delegate, de fora da classe não se pode atribuir (=) nem chamar o evento: só se pode juntar ou retirar um método.",
+    "en": "An event is a list of methods waiting for a notice. It is declared with the word event in front of a delegate type (Action, Action<int>, ...). Whoever is outside subscribes with += and gives up with -=; whoever declares the event announces it, calling it like a method, usually with ?.Invoke(...) because with no subscribers the event is null. The publisher does not know who is listening and the subscribers decide what to do. Unlike a plain delegate field, from outside the class you cannot assign (=) or call the event: you can only add or remove a method."
+  },
+  "syntax": {
+    "pt": "class Porta\n{\n    public event Action<string>? Aberta;\n\n    public void Abrir(string quem)\n    {\n        Aberta?.Invoke(quem);\n    }\n}\n\n// Porta p = new Porta();\n// p.Aberta += nome => Console.WriteLine(nome);   subscrever\n// p.Aberta -= guarda;                             desistir\n// p.Abrir(\"Ana\");                                 avisa quem subscreveu",
+    "en": "class Door\n{\n    public event Action<string>? Opened;\n\n    public void Open(string who)\n    {\n        Opened?.Invoke(who);\n    }\n}\n\n// Door d = new Door();\n// d.Opened += name => Console.WriteLine(name);   subscribe\n// d.Opened -= guard;                              give up\n// d.Open(\"Ann\");                                  notifies subscribers"
+  },
+  "example": "class Gate\n{\n    public event Action? Opened;\n\n    public void Open()\n    {\n        Opened?.Invoke();\n    }\n}\n\nclass Watchman\n{\n    private int seen;\n\n    public void Watch(Gate gate)\n    {\n        gate.Opened += OnOpened;\n    }\n\n    public void Stop(Gate gate)\n    {\n        gate.Opened -= OnOpened;\n    }\n\n    public int Seen()\n    {\n        return seen;\n    }\n\n    private void OnOpened()\n    {\n        seen++;\n    }\n}",
+  "commonMistakes": [
+    {
+      "pt": "Chamar o evento sem ?.: Opened.Invoke() ou Opened() falha com NullReferenceException quando ninguém subscreveu. Escreve Opened?.Invoke().",
+      "en": "Calling the event without ?.: Opened.Invoke() or Opened() fails with NullReferenceException when nobody subscribed. Write Opened?.Invoke()."
+    },
+    {
+      "pt": "Usar = ou chamar o evento de fora da classe: gate.Opened = null ou gate.Opened() não compila. De fora só se pode fazer += e -=; quem anuncia é a própria classe, num método seu.",
+      "en": "Using = or calling the event from outside the class: gate.Opened = null or gate.Opened() does not compile. From outside you can only do += and -=; the class itself announces, in a method of its own."
+    },
+    {
+      "pt": "Esquecer o tipo do valor que o evento leva: um evento Action não recebe nada, e para enviar um int precisa de Action<int>. O método (ou a lambda) que subscreve tem de ter a mesma forma: n => ... para Action<int>.",
+      "en": "Forgetting the type of the value the event carries: an Action event takes nothing, and to send an int it needs Action<int>. The method (or lambda) that subscribes must have the same shape: n => ... for Action<int>."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/programming-guide/events/"
+}

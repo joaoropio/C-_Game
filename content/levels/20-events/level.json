@@ -1,0 +1,27 @@
+{
+  "id": "20-events",
+  "world": 4,
+  "number": 20,
+  "title": { "pt": "O Sino da Torre", "en": "The Tower Bell" },
+  "story": {
+    "pt": "No topo da Torre do Alquimista pende um sino. Quando toca, quem estiver à escuta ouve, e o sino nem sabe quem são: pode ser o vigia, o cozinheiro, ninguém. Isso é um evento: o sino avisa, quem quiser subscreve-se. Escreve class Bell com public event Action<int>? Rang; (o int é o número de badaladas) e um método public void Ring(int times) que avisa os subscritores com o valor times: Rang?.Invoke(times). O ? antes do ponto é importante: se ninguém subscreveu, o evento é null e Ring não pode falhar. Quem está de fora subscreve com bell.Rang += método; e desiste com -=. Se o sino tocar com 3, todos os subscritores recebem 3.",
+    "en": "At the top of the Alchemist's Tower hangs a bell. When it rings, whoever is listening hears it, and the bell does not even know who they are: the watchman, the cook, nobody. That is an event: the bell announces, whoever wants to subscribes. Write class Bell with public event Action<int>? Rang; (the int is the number of strokes) and a method public void Ring(int times) that notifies the subscribers with the value times: Rang?.Invoke(times). The ? before the dot matters: if nobody subscribed, the event is null and Ring must not fail. Those outside subscribe with bell.Rang += method and give up with -=. If the bell rings with 3, every subscriber receives 3."
+  },
+  "concept": {
+    "pt": "Um evento é uma lista de métodos à espera de um aviso. Declara-se com a palavra event à frente de um tipo de delegate: public event Action? Opened; (um Action é um delegate sem parâmetros e sem retorno; Action<int> recebe um int). Quem está de fora só pode subscrever com += e desistir com -=: door.Opened += Greet; Os métodos subscritos guardam-se todos, e quem anuncia chama-os de uma vez: Opened?.Invoke(); chama cada subscritor, um a seguir ao outro. Sem subscritores o evento vale null, por isso o ?. (chamar só se não for null) evita um erro. A diferença para um campo de delegate simples é a proteção: de fora de uma classe não se pode escrever door.Opened = null (apagava os subscritores dos outros) nem chamar door.Opened() (só a própria classe anuncia). Um evento publica, não se deixa sabotar.",
+    "en": "An event is a list of methods waiting for a notice. It is declared with the word event in front of a delegate type: public event Action? Opened; (an Action is a delegate with no parameters and no return; Action<int> takes an int). Whoever is outside can only subscribe with += and give up with -=: door.Opened += Greet; The subscribed methods are all kept, and whoever announces calls them at once: Opened?.Invoke(); calls each subscriber, one after the other. With no subscribers the event is null, so the ?. (call only if not null) avoids an error. The difference from a plain delegate field is protection: from outside a class you cannot write door.Opened = null (it would wipe the others' subscribers) or call door.Opened() (only the class itself announces). An event publishes; it cannot be sabotaged."
+  },
+  "hints": [
+    {
+      "pt": "Duas peças dentro de class Bell: o evento public event Action<int>? Rang; (com a palavra event, não é só um campo) e public void Ring(int times).",
+      "en": "Two pieces inside class Bell: the event public event Action<int>? Rang; (with the word event, not just a field) and public void Ring(int times)."
+    },
+    {
+      "pt": "Ring anuncia com o valor que recebeu: Rang?.Invoke(times);. O ?. só chama se houver subscritores, por isso Ring não falha com o sino sozinho.",
+      "en": "Ring announces with the value it received: Rang?.Invoke(times);. The ?. only calls when there are subscribers, so Ring does not fail with the bell alone."
+    }
+  ],
+  "maxStatementsForThreeStars": 1,
+  "grimoirePageId": "events",
+  "sceneLabel": { "pt": "Um sino de torre com ondas de som", "en": "A tower bell with sound waves" }
+}

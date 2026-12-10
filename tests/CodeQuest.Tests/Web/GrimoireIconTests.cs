@@ -25,6 +25,7 @@ public sealed class GrimoireIconTests : BunitContext
     [InlineData("static-enum-struct", "runes")]
     [InlineData("generics", "flasks")]
     [InlineData("delegates", "cauldron")]
+    [InlineData("events", "bell")]
     [InlineData("something-new", "book")]
     public void Icon_IsChosenByPageIdWithABookFallback(string pageId, string expectedKind)
     {

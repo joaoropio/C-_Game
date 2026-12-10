@@ -2709,4 +2709,441 @@ public class LevelSolutionTests
         Assert.NotNull(error.Explanation);
         Assert.Contains("Brew", error.Explanation!.En);
     }
+
+    private static string Bell(
+        string rang = "public event Action<int>? Rang;",
+        string ring = "Rang?.Invoke(times);",
+        string extra = "",
+        string header = "class Bell",
+        string ringSignature = "public void Ring(int times)") =>
+        header + "\n{\n    " + rang + "\n\n    " + ringSignature + " { " + ring + " }\n" + extra + "}";
+
+    private const string CustomEvent =
+        "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { handlers -= value; } }";
+
+    private const string OneSubscriberCase = "var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(3); got";
+
+    private const string NoSubscribersCase = "new Bell().Ring(1)";
+
+    private const string UnsubscribedCase = "b.Rang += handler; b.Ring(1); b.Rang -= handler; b.Ring(2); got";
+
+    private const string SecondSubscriberCase = "b.Rang += n => first.Add(n); b.Rang += n => second.Add(n); b.Ring(4); second";
+
+    private const string AnotherBellCase = "var b = new Bell(); var other = new Bell(); b.Rang += n => got.Add(n); other.Ring(5); got";
+
+    [Fact]
+    public async Task Level20_Solution_RunsTheTwelveChecksWithinTheStarLimit()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(12, result.Checks.Count);
+        Assert.Equal(
+            ["event", "Action<int>", "int", "{ 3 }", "{ 7, 2 }", "{ 4 }", "{ 4 }", "no exception", "{ 1 }", "{ 1 }", "{ 1, 2 }", "{ }"],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(1, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level20_Starter_FailsBecauseThereIsNoEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "no Rang"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "no Rang"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAPublicDelegateField_IsToldItMustBeAnEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "field"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAProperty_IsToldItMustBeAnEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public Action<int>? Rang { get; set; }")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "property"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangNotPublic_IsToldItMustBePublic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "event Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "non-public event"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAnEventWithoutTheInt_IsToldItsType()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action? Rang;", ring: "Rang?.Invoke();");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "Action"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an Action<int> event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAnEventWithoutTheInt_RaisedWithTheInt_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action? Rang;", ring: "Rang?.Invoke(times);");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.NotNull(error.Explanation);
+    }
+
+    [Fact]
+    public async Task Level20_StaticEvent_IsToldItMustNotBeStatic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public static event Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "static event"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must not be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_EventSharedByAllBellsThroughAStaticField_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private static Action<int>? shared;\n\n    public event Action<int>? Rang { add { shared += value; } remove { shared -= value; } }",
+            ring: "shared?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(AnotherBellCase, "{ }", "{ 5 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingWithoutTheQuestionMark_ThrowsWithNoSubscribers()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "Rang.Invoke(times);")));
+
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome(UnsubscribedCase, "{ 1 }", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNotifyingOnlyTheFirstSubscriber_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? only;\n\n    public event Action<int>? Rang { add { only ??= value; } remove { only = null; } }",
+            ring: "only?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(SecondSubscriberCase, "{ 4 }", "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingPassingAFixedValue_IsRejected()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "Rang?.Invoke(3);")));
+
+        Assert.Contains(new CheckOutcome("var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(7); b.Ring(2); got", "{ 7, 2 }", "{ 3, 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingRingingTheEventOncePerTime_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "for (int i = 0; i < times; i++) { Rang?.Invoke(times); }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3, 3, 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_UnsubscribingAlsoRemovingTheOthers_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { handlers = null; } }",
+            ring: "handlers?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("b.Rang += a; b.Rang += c; b.Ring(1); b.Rang -= a; b.Ring(2); c", "{ 1, 2 }", "{ 1 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNeverStoppingAfterUnsubscribe_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { } }",
+            ring: "handlers?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(UnsubscribedCase, "{ 1 }", "{ 1, 2 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingWithoutParameters_IsToldTheParameters()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(1);", ringSignature: "public void Ring()");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", ""), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must take one int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingStatic_IsToldItMustNotBeStatic()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "", ringSignature: "public static void Ring(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "int"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not be static"), result.Checks);
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "Ring must not be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingGeneric_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("20-events");
+        var code = Bell(ringSignature: "public void Ring<T>(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNotPublic_IsToldItMustBePublic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ringSignature: "void Ring(int times)")));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingTakingAByRefInt_IsToldTheParameters()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(times);", ringSignature: "public void Ring(ref int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "ref int"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must take one int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellWithoutAParameterlessConstructor_IsToldSo()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell(int size) { }\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell needs a public constructor without parameters"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellAbstract_IsToldItCannotBeCreated()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "abstract class Bell")));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell must not be abstract or static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellGeneric_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "class Bell<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "Bell must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellMissing_IsReported()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "class Clapper")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "no Bell"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_ConstructorThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { throw new InvalidOperationException(); }\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_AddAccessorThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int>? Rang { add { throw new ArgumentException(\"no\"); } remove { } }", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "throws ArgumentException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingThatThrowsAnException_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "throw new InvalidOperationException();")));
+
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_IfNotNullThenCall_PassesWithMoreStatements()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<Passed>(await Run(level, Bell(ring: "if (Rang != null) { Rang(times); }")));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level20_EventWithItsOwnAccessors_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: CustomEvent, ring: "handlers?.Invoke(times);");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_RaisingThroughAnOnMethod_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "OnRang(times);", extra: "\n    private void OnRang(int times) { Rang?.Invoke(times); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_SubscribingALambdaThatTakesNothing_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public void Demo() { Rang += () => { }; }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"Action<int>\" takes 1 parameter, but the lambda has 0.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_AssigningTheEventFromOutsideTheClass_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell() + "\n\nclass Watchman\n{\n    public void Silence(Bell bell) { bell.Rang = null; }\n}";
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_RaisingTheEventFromOutsideTheClass_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell() + "\n\nclass Watchman\n{\n    public void Shout(Bell bell) { bell.Rang(1); }\n}";
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_SubscriberThatRingsTheSameBell_EndsInInfiniteRecursionAndTheServerSurvives()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { Rang += n => Ring(n); }\n");
+
+        var result = Assert.IsType<RuntimeError>(await Run(level, code));
+
+        Assert.Contains("itself", result.Explanation.En);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_SubscriberThatNeverReturns_TimesOut()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { Rang += n => { while (true) { } }; }\n");
+
+        Assert.IsType<TimedOut>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_AddAccessorThatSubscribesItself_EndsInInfiniteRecursion()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int>? Rang { add { Rang += value; } remove { } }", ring: "");
+
+        Assert.IsType<RuntimeError>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_RingLoopingForever_TimesOut()
+    {
+        var level = Find("20-events");
+
+        Assert.IsType<TimedOut>(await Run(level, Bell(ring: "while (true) { Rang?.Invoke(times); }")));
+    }
 }
