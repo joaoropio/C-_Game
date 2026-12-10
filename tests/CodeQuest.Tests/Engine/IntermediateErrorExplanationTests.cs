@@ -59,8 +59,18 @@ public class IntermediateErrorExplanationTests
     public void CannotInferTypeArguments_RaisedByValidation_Explained() =>
         AssertExplained(
             Explained("static class S { public static T Make<T>() => default!; }", insidePlayerCode: false, probe: "return S.Make();"),
-            "I can't guess the T of \"Make\": write it out, Make<int>(...)",
-            "Não consigo adivinhar o T de \"Make\": escreve-o, Make<int>(...)");
+            "The T of \"Make\" doesn't appear in its parameters, so it can't be guessed.",
+            "O T de \"Make\" não aparece nos parâmetros, por isso não se consegue adivinhar.");
+
+    // With the T in the parameters the fix is in the Validation's call, which the player cannot see: no advice.
+    [Fact]
+    public void CannotInferTypeArguments_RaisedByValidationWithTInParameters_NotExplained()
+    {
+        var error = Explained("static class S { public static T Larger<T>(T a, T b) => a; }", insidePlayerCode: false, probe: "return S.Larger(1, \"a\");");
+
+        Assert.DoesNotContain("write it out", error.Explanation!.En);
+        Assert.DoesNotContain("doesn't appear", error.Explanation.En);
+    }
 
     [Fact]
     public void CannotInferTypeArguments_WithTwoTypeParameters_ListsBoth() =>
@@ -335,4 +345,176 @@ public class IntermediateErrorExplanationTests
     [Fact]
     public void NonExhaustiveSwitchExpression_IsOnlyAWarning() =>
         Assert.Empty(Errors("enum Color { Red, Blue }\nclass U { static int M(Color c) => c switch { Color.Red => 1 }; }"));
+
+    // Fix round: lambdas subscribed to an event, and what the Validation's code must not advise
+
+    [Theory]
+    [InlineData("b.Rang += n => got = n;")]
+    [InlineData("b.Rang -= n => got = n;")]
+    [InlineData("b.Rang += (n, m) => got = n;")]
+    public void LambdaSubscribedToAnEventWithoutParameters_InPlayerCode_Explained(string statement)
+    {
+        var error = Explained("class Bell { public event Action? Rang; }\nclass U { static void M() { var b = new Bell(); int got = 0; " + statement + " } }");
+
+        Assert.StartsWith("\"Action\" takes 0 parameters, but the lambda has ", error.Explanation!.En);
+        Assert.StartsWith("\"Action\" recebe 0 parâmetros, mas a lambda tem ", error.Explanation.Pt);
+        Assert.Equal(2, error.Line);
+    }
+
+    [Fact]
+    public void LambdaSubscribedToAnEvent_RaisedByValidation_Explained() =>
+        AssertExplained(
+            Explained("class Bell { public event Action? Rang; }", insidePlayerCode: false, probe: "var b = new Bell(); int got = 0; b.Rang += n => got = n; return got;"),
+            "\"Action\" takes 0 parameters, but the lambda has 1.",
+            "\"Action\" recebe 0 parâmetros, mas a lambda tem 1.");
+
+    [Fact]
+    public void LambdaSubscribedToAnEvent_ThatTakesAnInt_CompilesWithoutErrors() =>
+        Assert.Empty(Errors("class Bell { public event Action<int>? Rang; }", "var b = new Bell(); int got = 0; b.Rang += n => got = n; return 1;"));
+
+    [Fact]
+    public void LambdaSubscribedToAnEvent_ToAFuncOfWorldThree_Explained()
+    {
+        // A library delegate on a plain field: += is also how a lambda is added to a delegate in Worlds 1 to 3.
+        var error = Explained("class U { static Func<int, int>? f; static void M() { f += (a, b) => a; } }", world: 3);
+
+        Assert.Equal("\"Func<int, int>\" takes 1 parameter, but the lambda has 2.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public void NullableValue_RaisedByValidation_NotAdvised()
+    {
+        var error = Explained("class U { }", insidePlayerCode: false, probe: "int? p = null; int x = p; return x;");
+
+        Assert.DoesNotContain("can be null", error.Explanation!.En);
+    }
+
+    [Fact]
+    public void NullableBool_SuggestsFalse() =>
+        AssertExplained(
+            Explained("class U { static bool M(bool? b) { bool x = b; return x; } }"),
+            "\"b\" can be null (bool?): use b ?? false or b.Value.",
+            "\"b\" pode ser null (bool?): usa b ?? false ou b.Value.");
+
+    [Theory]
+    [InlineData("power == null ? 0 : power")]
+    [InlineData("power.HasValue ? power : 0")]
+    public void NullableInAConditional_ExplainedThroughItsIdentifierBranch(string conditional) =>
+        AssertExplained(
+            Explained("class U { static int M(int? power) { int x = " + conditional + "; return x; } }"),
+            "\"power\" can be null (int?): use power ?? 0 or power.Value.",
+            "\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.");
+
+    [Fact]
+    public void NullableInAConditional_WithTwoIdentifierBranches_KeepsTheTypeMessage() =>
+        Assert.DoesNotContain(
+            "can be null",
+            Explained("class U { static int M(int? a, int? b) { int x = a == null ? b : a; return x; } }").Explanation!.En);
+
+    [Fact]
+    public void NullableValuePassedAsAnArgument_Explained()
+    {
+        var error = Explained("class U { static void F(int x) { } static void M(int? power) { F(power); } }");
+
+        AssertExplained(
+            error,
+            "\"power\" can be null (int?): use power ?? 0 or power.Value.",
+            "\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.");
+    }
+
+    [Fact]
+    public void NullableValuePassedAsAnotherType_KeepsTheTypeMessage() =>
+        Assert.Contains(
+            "is of type int?, but long is needed",
+            Explained("class U { static void F(long x) { } static void M(int? power) { F(power); } }").Explanation!.En);
+
+    // CS0070 and CS8852 look-alikes in the earlier worlds keep their own messages (events are rejected there).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ReadOnlyPropertyAssigned_InEarlierWorlds_IsNotTakenForAnEventOrInit(int world)
+    {
+        var error = Explained("class P { public string Name { get; } = \"\"; }\nclass U { static void M() { var p = new P(); p.Name = \"b\"; } }", world: world);
+
+        Assert.Equal("\"Name\" can't be changed here: it has no set (or its set is private).", error.Explanation!.En);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EventDeclaration_InEarlierWorlds_IsRejectedBeforeAnyEventExplanation(int world)
+    {
+        var outcome = _compiler.Compile(new RunRequest(Template, "class Bell { public event Action? Rang; }\nclass U { static void M() { new Bell().Rang = null; } }", Validation("return 1;"), world));
+
+        Assert.NotNull(outcome.Rejected);
+        Assert.Empty(outcome.Errors);
+    }
+
+    [Fact]
+    public void InitPropertyOfAClass_ChangedByValidation_Explained() =>
+        AssertExplained(
+            Explained("class P { public string Name { get; init; } = \"\"; }", insidePlayerCode: false, probe: "var p = new P(); p.Name = \"b\"; return 1;"),
+            "\"Name\" can only be set when the object is created (init): set it in the new (new P { Name = ... }) or change init to set.",
+            "\"Name\" só se define ao criar o objeto (init): escreve-o no new (new P { Name = ... }) ou troca o init por set.");
+
+    // Level 18: generics
+
+    private const string Compare = "static class S { public static T Larger<T>(T a, T b) { return a.CompareTo(b) > 0 ? a : b; } }";
+
+    [Fact]
+    public void CompareToOnAnUnconstrainedTypeParameter_Explained() =>
+        AssertExplained(
+            Explained(Compare),
+            "\"T\" can't compare itself yet: add where T : IComparable<T> to the declaration.",
+            "\"T\" ainda não sabe comparar: acrescenta where T : IComparable<T> à declaração.");
+
+    [Fact]
+    public void CompareToOnAConstrainedTypeParameter_CompilesWithoutErrors() =>
+        Assert.Empty(Errors("static class S { public static T Larger<T>(T a, T b) where T : IComparable<T> { return a.CompareTo(b) > 0 ? a : b; } }"));
+
+    [Theory]
+    [InlineData(3, "static class S { static int K(int[] a) => a.CompareTo(); }")]
+    [InlineData(4, "static class S { static int K<T>(T[] a) => a.CompareTo(); }")]
+    public void MissingArgumentOfALibraryExtensionMethod_NotExplained(int world, string playerCode)
+    {
+        var error = Explained(playerCode, world: world);
+
+        Assert.Contains("There is no argument given", error.Message);
+        Assert.Null(error.Explanation);
+    }
+
+    [Fact]
+    public void MissingArgumentOfThePlayersOwnExtensionMethod_StillExplained() =>
+        Assert.Equal(
+            "Missing arguments in the call to method \"Twice\": no value for \"by\".",
+            Explained("static class Ext { public static int Twice(this int x, int by) => x; static int M() => 5.Twice(); }", world: 3).Explanation!.En);
+
+    [Fact]
+    public void RelationalOperatorOnATypeParameter_Explained() =>
+        AssertExplained(
+            Explained("static class S { public static T Larger<T>(T a, T b) { return a > b ? a : b; } }"),
+            "The operators <, > don't work on just any T: use a.CompareTo(b) with where T : IComparable<T>.",
+            "Os operadores <, > não funcionam com um T qualquer: usa a.CompareTo(b) com where T : IComparable<T>.");
+
+    [Theory]
+    [InlineData(1, "class U { static bool M() { return true > false; } }")]
+    [InlineData(3, "class U { static bool M(string a, int b) { return a > b; } }")]
+    public void OperatorOnOtherTypes_NotExplainedAsATypeParameter(int world, string playerCode)
+    {
+        var error = Explained(playerCode, world: world);
+
+        Assert.Contains("cannot be applied to operands", error.Message);
+        Assert.Null(error.Explanation);
+    }
+
+    [Fact]
+    public void NullReturnedForATypeParameter_Explained() =>
+        AssertExplained(
+            Explained("static class S { public static T Pick<T>(T a) { return null; } }"),
+            "A T may not accept null: use default.",
+            "Um T pode não aceitar null: usa default.");
+
+    [Fact]
+    public void NullReturnedForAClassConstrainedTypeParameter_CompilesWithoutErrors() =>
+        Assert.Empty(Errors("static class S { public static T? Pick<T>(T a) where T : class { return null; } }"));
 }

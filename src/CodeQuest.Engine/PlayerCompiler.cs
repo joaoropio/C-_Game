@@ -89,7 +89,7 @@ internal sealed partial class PlayerCompiler
         var playerMembers = PlayerMemberNames(written, markerIndex, playerLineCount);
         var writtenDiagnostics = writtenCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         var writtenErrors = DropFollowUpsOfMissingPublic(writtenDiagnostics)
-            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers))
+            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel))
             .ToList();
         writtenErrors = CollapseRepeatedErrorsWithoutLine(DropErrorsWithoutLineWhenThePlayerHasOne(writtenErrors));
         if (writtenErrors.Count > 0)
@@ -109,7 +109,7 @@ internal sealed partial class PlayerCompiler
 
         var errors = emitResult.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers))
+            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers, null))
             .ToList();
         errors = CollapseRepeatedErrorsWithoutLine(errors);
 
@@ -159,7 +159,8 @@ internal sealed partial class PlayerCompiler
         SyntaxTree playerTree,
         int lineOffset,
         int playerLineCount,
-        IReadOnlySet<string> playerMembers)
+        IReadOnlySet<string> playerMembers,
+        SemanticModel? model)
     {
         var message = diagnostic.GetMessage(MessageCulture);
         var position = diagnostic.Location.GetLineSpan().StartLinePosition;
@@ -167,7 +168,7 @@ internal sealed partial class PlayerCompiler
         var insidePlayerCode = diagnostic.Location.SourceTree == playerTree
             && playerLine >= 1
             && playerLine <= playerLineCount;
-        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount));
+        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount), model);
         if (insidePlayerCode)
         {
             return new CompilationError(playerLine, position.Character + 1, message, explanation);
@@ -215,27 +216,30 @@ internal sealed partial class PlayerCompiler
         Diagnostic diagnostic,
         bool insidePlayerCode,
         IReadOnlySet<string> playerMembers,
-        bool declaredInPlayerType) =>
+        bool declaredInPlayerType,
+        SemanticModel? model) =>
         diagnostic.Id switch
         {
             MissingNameErrorId => ExplainMissingName(diagnostic),
             MissingReturnErrorId => PlayerMessages.MissingReturn,
             UnassignedVariableErrorId => PlayerMessages.UnassignedVariable(SpanText(diagnostic)),
-            CannotConvertErrorId or CannotConvertImplicitlyErrorId => ExplainNullableToValue(diagnostic) ?? ExplainTypeMismatch(diagnostic),
+            CannotConvertErrorId or CannotConvertImplicitlyErrorId =>
+                ExplainNullableToValue(diagnostic, insidePlayerCode) ?? ExplainTypeMismatch(diagnostic),
             CannotConvertArgumentErrorId =>
                 (insidePlayerCode ? null : ExplainMissingOverloadForType(diagnostic, playerMembers))
+                    ?? ExplainNullableToValue(diagnostic, insidePlayerCode)
                     ?? ExplainTypeMismatch(diagnostic),
             MissingMemberErrorId or MissingMemberOnTypeErrorId => ExplainMissingMember(diagnostic, insidePlayerCode),
             MethodGroupToNonDelegateErrorId => ExplainCountWithoutParentheses(diagnostic),
             WrongArgumentCountErrorId => ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
-            MissingArgumentErrorId => ExplainMissingArguments(diagnostic),
+            MissingArgumentErrorId => ExplainMissingArgumentsOfCall(diagnostic, model),
             DuplicateMethodErrorId => ExplainDuplicateMethod(diagnostic),
             DuplicateDefinitionErrorId => ExplainDuplicateDefinition(diagnostic),
             InstanceMemberInStaticClassErrorId => ExplainMissingStaticAtDeclaration(diagnostic, declaredInPlayerType),
             ObjectReferenceRequiredErrorId => ExplainObjectReferenceRequired(diagnostic, insidePlayerCode, playerMembers),
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
-            OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers),
-            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers),
+            OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers) ?? ExplainTypeParameterOperator(diagnostic),
+            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode),
         };
 
     // An unknown name that is being called is a missing method, not a missing variable.

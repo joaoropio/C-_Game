@@ -19,6 +19,7 @@ internal sealed partial class PlayerCompiler
     private const string WrongDelegateParameterCountErrorId = "CS1593";
     private const string EventOutsideItsTypeErrorId = "CS0070";
     private const string InitOnlyAssignedErrorId = "CS8852";
+    private const string NullToTypeParameterErrorId = "CS0403";
 
     private const string TypeKeyPrefix = "type:";
     private const string ValueCopyKeyPrefix = "with:";
@@ -27,15 +28,19 @@ internal sealed partial class PlayerCompiler
     private static readonly HashSet<string> NumericTypes =
         ["byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal"];
 
-    private static LocalizedText? ExplainIntermediateError(Diagnostic diagnostic, IReadOnlySet<string> playerMembers) =>
+    private static LocalizedText? ExplainIntermediateError(
+        Diagnostic diagnostic,
+        IReadOnlySet<string> playerMembers,
+        bool insidePlayerCode) =>
         diagnostic.Id switch
         {
-            CannotInferTypeArgumentsErrorId => ExplainCannotInferTypeArguments(diagnostic, playerMembers),
+            CannotInferTypeArgumentsErrorId => ExplainCannotInferTypeArguments(diagnostic, playerMembers, insidePlayerCode),
             ConstraintNotMetErrorId or ConstraintNeedsTypeParameterConversionErrorId or ConstraintNeedsBoxingErrorId =>
                 ExplainConstraintNotMet(diagnostic, playerMembers),
             WrongDelegateParameterCountErrorId => ExplainLambdaParameterCount(diagnostic, playerMembers),
             EventOutsideItsTypeErrorId => ExplainEventOutsideItsType(diagnostic),
             InitOnlyAssignedErrorId => ExplainInitOnlyAssigned(diagnostic, playerMembers),
+            NullToTypeParameterErrorId => ExplainNullToTypeParameter(diagnostic),
             _ => null,
         };
 
@@ -58,18 +63,31 @@ internal sealed partial class PlayerCompiler
         IsPlayersMember(playerMembers, path) || playerMembers.Contains(TypeKey(path[^1]));
 
     // "The type arguments for method 'S.Larger<T>(T, T)' cannot be inferred from the usage."
-    private static LocalizedText? ExplainCannotInferTypeArguments(Diagnostic diagnostic, IReadOnlySet<string> playerMembers)
+    // The hidden Validation calling the player's method: the call is not the player's to change, so the only thing to
+    // tell is that a type parameter with no parameter of its type can never be guessed.
+    private static LocalizedText? ExplainCannotInferTypeArguments(
+        Diagnostic diagnostic,
+        IReadOnlySet<string> playerMembers,
+        bool insidePlayerCode)
     {
         if (QuotedNames(diagnostic) is not [var signature, ..]
             || !IsPlayersMember(playerMembers, SymbolPath(signature))
-            || TypeParameters().Match(signature.Split('(')[0]) is not { Success: true } parameters)
+            || TypeParameters().Match(signature.Split('(')[0]) is not { Success: true } match)
         {
             return null;
         }
 
-        return PlayerMessages.CannotInferTypeArguments(
-            MethodNameOf(signature),
-            parameters.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries));
+        var method = MethodNameOf(signature);
+        var typeParameters = match.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries);
+        if (insidePlayerCode)
+        {
+            return PlayerMessages.CannotInferTypeArguments(method, typeParameters);
+        }
+
+        var parameterList = signature[signature.IndexOf('(', StringComparison.Ordinal)..];
+        return typeParameters.FirstOrDefault(name => !Regex.IsMatch(parameterList, $@"\b{Regex.Escape(name)}\b")) is { } unused
+            ? PlayerMessages.TypeParameterNotInParameters(method, unused)
+            : null;
     }
 
     // "The type 'Rock' cannot be used as type parameter 'T' in the generic type or method 'S.Larger<T>(T, T)'. There is
@@ -99,7 +117,7 @@ internal sealed partial class PlayerCompiler
     private static LocalizedText? ExplainLambdaParameterCount(Diagnostic diagnostic, IReadOnlySet<string> playerMembers)
     {
         if (QuotedNames(diagnostic) is not [var delegateName, ..]
-            || ArrowOfLambda(diagnostic) is not { } lambda
+            || LambdaOfError(diagnostic) is not { } lambda
             || DelegateParameterCount(delegateName, playerMembers) is not { } expected)
         {
             return null;
@@ -109,12 +127,19 @@ internal sealed partial class PlayerCompiler
         return PlayerMessages.LambdaParameterCount(delegateName, expected, actual);
     }
 
-    // The error sits on the `=>` of the lambda.
-    private static LambdaExpressionSyntax? ArrowOfLambda(Diagnostic diagnostic) =>
-        diagnostic.Location.SourceTree!.GetRoot().FindToken(diagnostic.Location.SourceSpan.Start)
-            is { RawKind: (int)SyntaxKind.EqualsGreaterThanToken, Parent: LambdaExpressionSyntax lambda }
-            ? lambda
-            : null;
+    // The error sits on the `=>` of the lambda, or on the whole `event += lambda` / `event -= lambda` when the lambda is
+    // being subscribed.
+    private static LambdaExpressionSyntax? LambdaOfError(Diagnostic diagnostic)
+    {
+        var root = diagnostic.Location.SourceTree!.GetRoot();
+        var span = diagnostic.Location.SourceSpan;
+        return root.FindToken(span.Start) is { RawKind: (int)SyntaxKind.EqualsGreaterThanToken, Parent: LambdaExpressionSyntax arrowOwner }
+            ? arrowOwner
+            : root.FindNode(span) is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.AddAssignmentExpression or (int)SyntaxKind.SubtractAssignmentExpression, Right: LambdaExpressionSyntax subscribed }
+                && subscribed.FullSpan.End == span.End
+                ? subscribed
+                : null;
+    }
 
     // The common library delegates by their shape ("Func<int, bool>" takes 1 parameter), the player's by declaration.
     private static int? DelegateParameterCount(string delegateName, IReadOnlySet<string> playerMembers)
@@ -168,18 +193,45 @@ internal sealed partial class PlayerCompiler
 
     // "Cannot implicitly convert type 'int?' to 'int'": only the value type's own Nullable<T>, written as a plain
     // name or member path, so that `?? 0` and `.Value` can be appended to it.
-    private static LocalizedText? ExplainNullableToValue(Diagnostic diagnostic)
+    // Only in the player's own code: the Validation's expression is not something the player can add `??` to. A
+    // conditional (`power == null ? 0 : power`) is explained through its single plain branch.
+    private static LocalizedText? ExplainNullableToValue(Diagnostic diagnostic, bool insidePlayerCode)
     {
-        var expression = SpanText(diagnostic);
-        if (QuotedNames(diagnostic) is not [var source, var target]
+        if (!insidePlayerCode
+            || QuotedNames(diagnostic) is not [var source, var target]
             || source != target + "?"
-            || !PlainValueExpression().IsMatch(expression))
+            || NullableExpression(diagnostic) is not { } expression)
         {
             return null;
         }
 
-        return PlayerMessages.NullableToValue(expression, source, NumericTypes.Contains(target) ? "0" : "default");
+        return PlayerMessages.NullableToValue(expression, source, ValueWhenNull(target));
     }
+
+    private static string? NullableExpression(Diagnostic diagnostic)
+    {
+        var text = SpanText(diagnostic);
+        if (IsPlainValue(text))
+        {
+            return text;
+        }
+
+        var branches = diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan) is ConditionalExpressionSyntax conditional
+            && conditional.Span == diagnostic.Location.SourceSpan
+            ? new[] { conditional.WhenTrue.ToString(), conditional.WhenFalse.ToString() }.Where(IsPlainValue).ToList()
+            : [];
+        return branches is [var only] ? only : null;
+    }
+
+    private static bool IsPlainValue(string text) => PlainValueExpression().IsMatch(text)
+        && text.Split('.').All(part => SyntaxFacts.GetKeywordKind(part.Replace("()", "")) == SyntaxKind.None);
+
+    private static string ValueWhenNull(string type) => type switch
+    {
+        _ when NumericTypes.Contains(type) => "0",
+        "bool" => "false",
+        _ => "default",
+    };
 
     // "Init-only property or indexer 'P.Name' can only be assigned in an object initializer, ...".
     private static LocalizedText? ExplainInitOnlyAssigned(Diagnostic diagnostic, IReadOnlySet<string> playerMembers)
@@ -196,6 +248,68 @@ internal sealed partial class PlayerCompiler
 
         return playerMembers.Contains(TypeKey(type)) ? PlayerMessages.InitOnlyChangedLaterInClass(property, type) : null;
     }
+
+    // "There is no argument given that corresponds to the required parameter 'comparisonType' of
+    // 'MemoryExtensions.CompareTo(...)'": `a.CompareTo(b)` on a T with no constraints binds to a library extension method.
+    // An extension method the player did not write is not something the player forgot an argument for.
+    private static LocalizedText? ExplainMissingArgumentsOfCall(Diagnostic diagnostic, SemanticModel? model)
+    {
+        if (model is null || model.SyntaxTree != diagnostic.Location.SourceTree)
+        {
+            return ExplainMissingArguments(diagnostic);
+        }
+
+        var invocation = diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan)
+            .AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault();
+        if (invocation?.Expression is not MemberAccessExpressionSyntax access)
+        {
+            return ExplainMissingArguments(diagnostic);
+        }
+
+        if (access.Name.Identifier.Text == "CompareTo"
+            && model.GetTypeInfo(access.Expression).Type is ITypeParameterSymbol { HasReferenceTypeConstraint: false, HasValueTypeConstraint: false, HasConstructorConstraint: false, HasNotNullConstraint: false, HasUnmanagedTypeConstraint: false, ConstraintTypes.IsEmpty: true } typeParameter)
+        {
+            return PlayerMessages.TypeParameterCannotCompare(typeParameter.Name);
+        }
+
+        return IsLibraryExtensionMethod(diagnostic, model, access) ? null : ExplainMissingArguments(diagnostic);
+    }
+
+    // A call that failed to bind has no candidate symbols, so the owner named by the message ("...parameter 'x' of
+    // 'MemoryExtensions.CompareTo(...)'") is looked up among the types in scope: a library static class called on a value
+    // (not on a type name) is an extension method.
+    private static bool IsLibraryExtensionMethod(Diagnostic diagnostic, SemanticModel model, MemberAccessExpressionSyntax access) =>
+        QuotedNames(diagnostic) is [_, var signature, ..]
+        && SymbolPath(signature) is [.., var owner, _]
+        && model.GetSymbolInfo(access.Expression).Symbol is not INamedTypeSymbol
+        && model.LookupNamespacesAndTypes(access.Name.SpanStart, null, owner)
+            .OfType<INamedTypeSymbol>()
+            .Any(type => type.IsStatic && type.DeclaringSyntaxReferences.IsEmpty);
+
+    // "Operator '>' cannot be applied to operands of type 'T' and 'T'": T is a type parameter of the enclosing generic.
+    private static LocalizedText? ExplainTypeParameterOperator(Diagnostic diagnostic)
+    {
+        if (QuotedNames(diagnostic) is not [var op, var left, var right]
+            || left != right
+            || op is not ("<" or ">" or "<=" or ">="))
+        {
+            return null;
+        }
+
+        var node = diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan);
+        var typeParameters = node.Ancestors().SelectMany(ancestor => ancestor switch
+        {
+            MethodDeclarationSyntax method => method.TypeParameterList?.Parameters.Select(parameter => parameter.Identifier.Text),
+            LocalFunctionStatementSyntax function => function.TypeParameterList?.Parameters.Select(parameter => parameter.Identifier.Text),
+            TypeDeclarationSyntax type => type.TypeParameterList?.Parameters.Select(parameter => parameter.Identifier.Text),
+            _ => null,
+        } ?? []);
+        return typeParameters.Contains(left) ? PlayerMessages.TypeParameterOperator(left) : null;
+    }
+
+    // "Cannot convert null to type parameter 'T' because it could be a non-nullable value type."
+    private static LocalizedText? ExplainNullToTypeParameter(Diagnostic diagnostic) =>
+        QuotedNames(diagnostic) is [var typeParameter, ..] ? PlayerMessages.NullToTypeParameter(typeParameter) : null;
 
     [GeneratedRegex(@"<([^<>]*)>$")]
     private static partial Regex TypeParameters();

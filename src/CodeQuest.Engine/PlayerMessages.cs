@@ -365,4 +365,20 @@ internal static class PlayerMessages
     public static LocalizedText InitOnlyChangedLaterInClass(string property, string type) => new(
         $"\"{property}\" só se define ao criar o objeto (init): escreve-o no new (new {type} {{ {property} = ... }}) ou troca o init por set.",
         $"\"{property}\" can only be set when the object is created (init): set it in the new (new {type} {{ {property} = ... }}) or change init to set.");
+
+    public static LocalizedText TypeParameterNotInParameters(string method, string typeParameter) => new(
+        $"O {typeParameter} de \"{method}\" não aparece nos parâmetros, por isso não se consegue adivinhar.",
+        $"The {typeParameter} of \"{method}\" doesn't appear in its parameters, so it can't be guessed.");
+
+    public static LocalizedText TypeParameterCannotCompare(string typeParameter) => new(
+        $"\"{typeParameter}\" ainda não sabe comparar: acrescenta where {typeParameter} : IComparable<{typeParameter}> à declaração.",
+        $"\"{typeParameter}\" can't compare itself yet: add where {typeParameter} : IComparable<{typeParameter}> to the declaration.");
+
+    public static LocalizedText TypeParameterOperator(string typeParameter) => new(
+        $"Os operadores <, > não funcionam com um {typeParameter} qualquer: usa a.CompareTo(b) com where {typeParameter} : IComparable<{typeParameter}>.",
+        $"The operators <, > don't work on just any {typeParameter}: use a.CompareTo(b) with where {typeParameter} : IComparable<{typeParameter}>.");
+
+    public static LocalizedText NullToTypeParameter(string typeParameter) => new(
+        $"Um {typeParameter} pode não aceitar null: usa default.",
+        $"A {typeParameter} may not accept null: use default.");
 }

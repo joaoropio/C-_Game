@@ -2300,7 +2300,7 @@ public class LevelSolutionTests
     }
 
     [Fact]
-    public async Task Level18_TakeReturningNull_ShowsTheCompilerMessage()
+    public async Task Level18_TakeReturningNull_IsExplained()
     {
         var level = Find("18-generics");
         var code = Flasks(FlaskClass.Replace("return item!;", "return null;"));
@@ -2309,12 +2309,12 @@ public class LevelSolutionTests
 
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
-        Assert.Null(error.Explanation);
+        Assert.Equal("Um T pode não aceitar null: usa default.", error.Explanation!.Pt);
         Assert.Contains("Cannot convert null to type parameter 'T'", error.Message);
     }
 
     [Fact]
-    public async Task Level18_LargerComparingWithAnOperator_ShowsTheCompilerMessage()
+    public async Task Level18_LargerComparingWithAnOperator_IsExplained()
     {
         var level = Find("18-generics");
         var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a > b ? a : b; }");
@@ -2323,7 +2323,7 @@ public class LevelSolutionTests
 
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
-        Assert.Null(error.Explanation);
+        Assert.Equal("The operators <, > don't work on just any T: use a.CompareTo(b) with where T : IComparable<T>.", error.Explanation!.En);
         Assert.Contains("Operator '>' cannot be applied to operand", error.Message);
     }
 
