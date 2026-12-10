@@ -2160,4 +2160,183 @@ public class LevelSolutionTests
 
         Assert.Contains(new CheckOutcome("public fields", "none", "backing"), result.Checks);
     }
+
+    private const string FlaskClass =
+        "class Flask<T>\n{\n    private T? item;\n\n    public bool IsEmpty { get; private set; } = true;\n\n    public void Put(T value)\n    {\n        item = value;\n        IsEmpty = false;\n    }\n\n    public T Take()\n    {\n        if (IsEmpty)\n        {\n            throw new InvalidOperationException(\"The flask is empty.\");\n        }\n\n        IsEmpty = true;\n        return item!;\n    }\n}\n\n";
+
+    private const string LargerMethod =
+        "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a.CompareTo(b) >= 0 ? a : b; }";
+
+    private static string Flasks(string flask = FlaskClass, string larger = LargerMethod) =>
+        "using System;\n\n" + flask + "static class Shelf\n{\n    " + larger + "\n}";
+
+    [Fact]
+    public async Task Level18_Solution_RunsTheTwentyTwoChecksWithinTheStarLimit()
+    {
+        var level = Find("18-generics");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(22, result.Checks.Count);
+        Assert.Equal(
+            [
+                "generic class", "T", "T", "static class", "where T : IComparable<T>",
+                "true", "false", "5", "8", "true", "throws InvalidOperationException", "throws InvalidOperationException",
+                "\"moon\"", "\"sun\"", "false", "throws InvalidOperationException",
+                "2.5",
+                "7", "9", "\"bee\"", "\"pear\"", "1.5",
+            ],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(7, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskOfObject_IsRejected()
+    {
+        var level = Find("18-generics");
+        var flask = "class Flask\n{\n    private object? item;\n    public bool IsEmpty { get; private set; } = true;\n    public void Put(object value) { item = value; IsEmpty = false; }\n    public object Take() { IsEmpty = true; return item!; }\n}\n\n";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(flask)));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>)", "generic class", "not generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Flask is not generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskKeepingEverythingAsText_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("private T? item;", "private string? item;").Replace("item = value;", "item = value?.ToString();").Replace("return item!;", "return (T)(object)item!;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "throws InvalidCastException"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<string>(); f.Put(\"moon\"); f.Take()", "\"moon\"", "\"moon\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerOnlyForInt_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static int Larger(int a, int b) { return a > b ? a : b; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "Larger is not generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("Shelf.Larger(\"ant\", \"bee\")", "\"bee\"", "Larger is not generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerAlwaysReturningTheFirst_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Shelf.Larger(3, 7)", "7", "3"), result.Checks);
+        Assert.Contains(new CheckOutcome("Shelf.Larger(\"ant\", \"bee\")", "\"bee\"", "\"ant\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerWithTheNonGenericIComparable_IsToldTheConstraint()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable { return a.CompareTo(b) >= 0 ? a : b; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "where T : IComparable"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerWithNoConstraint_IsToldTheConstraint()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) { return a; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "no constraint"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeOnAnEmptyFlaskReturningDefault_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("throw new InvalidOperationException(\"The flask is empty.\");", "return default!;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Take()", "throws InvalidOperationException", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<string>(); f.Take()", "throws InvalidOperationException", "null"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeThatDoesNotEmptyTheFlask_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("        IsEmpty = true;\n        return", "        return"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take(); f.IsEmpty", "true", "false"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take(); f.Take()", "throws InvalidOperationException", "5"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_IsEmptyWrittenAsAMethod_IsReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass
+            .Replace("public bool IsEmpty { get; private set; } = true;", "private bool empty = true;\n\n    public bool IsEmpty() { return empty; }")
+            .Replace("IsEmpty = ", "empty = ")
+            .Replace("if (IsEmpty)", "if (empty)"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.IsEmpty", "true", "IsEmpty is a method: write it without ()"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeReturningNull_ShowsTheCompilerMessage()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("return item!;", "return null;"));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Null(error.Explanation);
+        Assert.Contains("Cannot convert null to type parameter 'T'", error.Message);
+    }
+
+    [Fact]
+    public async Task Level18_LargerComparingWithAnOperator_ShowsTheCompilerMessage()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a > b ? a : b; }");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Null(error.Explanation);
+        Assert.Contains("Operator '>' cannot be applied to operand", error.Message);
+    }
+
+    [Fact]
+    public async Task Level18_CompareToWithoutTheConstraint_FailsToCompile()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) { return a.CompareTo(b) >= 0 ? a : b; }");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("CompareTo", error.Message);
+    }
 }

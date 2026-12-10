@@ -1,0 +1,12 @@
+<svg viewBox="0 0 540 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+<rect width="540" height="210" fill="#2a231c"/>
+<path d="M0 0H540M0 42H540M0 84H540M0 126H540M0 168H540M60 0V42M180 0V42M300 0V42M420 0V42M120 42V84M240 42V84M360 42V84M480 42V84M60 84V126M180 84V126M300 84V126M420 84V126M120 126V168M240 126V168M360 126V168M480 126V168" stroke="#352c23" stroke-width="2"/>
+<circle cx="270" cy="105" r="95" fill="#b79adf" fill-opacity="0.07"/>
+<path d="M60 112h420M60 186h420" fill="none" stroke="#5e3f24" stroke-width="10" stroke-linecap="round"/>
+<path d="M104 112V84h8V68h28v16h8v28zM110 92h36" fill="#7fb7e6" fill-opacity="0.35" stroke="#7fb7e6" stroke-width="3" stroke-linejoin="round"/>
+<path d="M230 112V84h8V68h28v16h8v28z" fill="#9bc77a" fill-opacity="0.35" stroke="#9bc77a" stroke-width="3" stroke-linejoin="round"/>
+<path d="M356 112V84h8V68h28v16h8v28z" fill="#f4c06a" fill-opacity="0.35" stroke="#f4c06a" stroke-width="3" stroke-linejoin="round"/>
+<path d="M98 186V158h8v-16h28v16h8v28zM224 186V158h8v-16h28v16h8v28zM350 186V158h8v-16h28v16h8v28z" fill="#b79adf" fill-opacity="0.3" stroke="#b79adf" stroke-width="3" stroke-linejoin="round"/>
+<path d="M115 94l-5 6 5 6M121 94h10M126 94v12M137 94l5 6-5 6M241 94l-5 6 5 6M247 94h10M252 94v12M263 94l5 6-5 6M367 94l-5 6 5 6M373 94h10M378 94v12M389 94l5 6-5 6M109 168l-5 6 5 6M115 168h10M120 168v12M131 168l5 6-5 6M235 168l-5 6 5 6M241 168h10M246 168v12M257 168l5 6-5 6M361 168l-5 6 5 6M367 168h10M372 168v12M383 168l5 6-5 6" fill="none" stroke="#f4c06a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M60 56v14M53 63h14M476 52v12M470 58h12" stroke="#f4c06a" stroke-width="2" stroke-linecap="round"/>
+</svg>
