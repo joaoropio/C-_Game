@@ -127,6 +127,61 @@ internal sealed partial class PlayerCompiler
         return PlayerMessages.LambdaParameterCount(delegateName, expected, actual);
     }
 
+    // A delegate or event called with the wrong number of arguments: `Rang(times)` (CS1593) or `Rang.Invoke(times)` and
+    // `Rang?.Invoke(times)` (CS1501) on an `Action`. Only for calls in the player's code that the semantic model sees,
+    // and only in the intermediate world, where delegates and events exist.
+    private static LocalizedText? ExplainDelegateCallArguments(Diagnostic diagnostic, SemanticModel? model, bool intermediate)
+    {
+        if (!intermediate
+            || model is null
+            || diagnostic.Location.SourceTree is not { } tree
+            || tree != model.SyntaxTree
+            || tree.GetRoot().FindNode(diagnostic.Location.SourceSpan).AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault() is not { } invocation
+            || DelegateCalled(invocation, model) is not (var called, INamedTypeSymbol { DelegateInvokeMethod: { } invoke } type))
+        {
+            return null;
+        }
+
+        var arguments = invocation.ArgumentList.Arguments;
+        if (arguments.Count == invoke.Parameters.Length || called is not (IdentifierNameSyntax or MemberAccessExpressionSyntax))
+        {
+            return null;
+        }
+
+        var name = called is MemberAccessExpressionSyntax access ? access.Name.Identifier.Text : ((IdentifierNameSyntax)called).Identifier.Text;
+        var delegateName = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        var sent = IsLibraryAction(type)
+            ? arguments.Select(argument => model.GetTypeInfo(argument.Expression).Type).ToList()
+            : [];
+        var sentNames = sent.All(argumentType => argumentType is { TypeKind: not TypeKind.Error }) && sent.Count > 0
+            ? sent.Select(argumentType => argumentType!.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)).ToList()
+            : null;
+        return PlayerMessages.DelegateCallArguments(name, delegateName, invoke.Parameters.Length, sentNames);
+    }
+
+    // The expression that holds the delegate: `Rang` in `Rang(1)`, `Rang.Invoke(1)` and `Rang?.Invoke(1)`.
+    private static (ExpressionSyntax? Called, ITypeSymbol? Type) DelegateCalled(InvocationExpressionSyntax invocation, SemanticModel model)
+    {
+        ExpressionSyntax? holder = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.Text: "Invoke" } access => access.Expression,
+            MemberBindingExpressionSyntax { Name.Identifier.Text: "Invoke" } when invocation.Parent is ConditionalAccessExpressionSyntax conditional => conditional.Expression,
+            var other => other,
+        };
+        var type = model.GetTypeInfo(holder).Type;
+        if (type is { TypeKind: TypeKind.Delegate })
+        {
+            return (holder, type);
+        }
+
+        return invocation.Expression is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax && model.GetTypeInfo(invocation.Expression).Type is { TypeKind: TypeKind.Delegate } direct
+            ? (invocation.Expression, direct)
+            : (null, null);
+    }
+
+    private static bool IsLibraryAction(INamedTypeSymbol type) =>
+        type.OriginalDefinition.Name == "Action" && type.ContainingNamespace.ToDisplayString() == "System";
+
     // The error sits on the `=>` of the lambda, or on the whole `event += lambda` / `event -= lambda` when the lambda is
     // being subscribed.
     private static LambdaExpressionSyntax? LambdaOfError(Diagnostic diagnostic)

@@ -6,9 +6,9 @@ public static class Validation
         // event of another type, or a Ring with other parameters, show up as explained checks and not as compiler errors
         // about the Validation. The Validation subscribes with delegates of its own (EventInfo.AddEventHandler), the way
         // `bell.Rang += handler` would.
-        yield return ("typeof(Bell).Rang", "event", RangKind());
-        yield return ("typeof(Bell).Rang type", "Action<int>", RangType());
-        yield return ("Bell.Ring parameters", "int", RingParameters());
+        yield return ("typeof(Bell).Rang", "event", Safe(RangKind));
+        yield return ("typeof(Bell).Rang type", "Action<int>", Safe(RangType));
+        yield return ("Bell.Ring parameters", "int", Safe(RingParameters));
 
         yield return ("var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(3); got", "{ 3 }", Play(OneSubscriber(3)));
         yield return ("var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(7); b.Ring(2); got", "{ 7, 2 }", Play(OneSubscriber(7, 2)));
@@ -48,6 +48,11 @@ public static class Validation
         public static Rig Create()
         {
             var type = BellType() ?? throw new ShapeException(BellProblem());
+            if (type.IsByRefLike)
+            {
+                throw new ShapeException("Bell must not be a ref struct");
+            }
+
             if (type.IsAbstract)
             {
                 throw new ShapeException("Bell must not be abstract or static");
@@ -136,6 +141,7 @@ public static class Validation
             var found = !method.IsPublic ? "Ring must be public"
                 : method.IsStatic ? "Ring must not be static"
                 : method.ContainsGenericParameters ? "Ring must not be generic"
+                : method.ReturnType.IsByRefLike ? "Ring must not return a ref struct"
                 : null;
             if (found is null)
             {
@@ -268,6 +274,24 @@ public static class Validation
         return listener.Heard;
     }
 
+    // What reflection itself refuses to do with the player's Bell (a member hidden with `new`, a ref struct, a Span result) is
+    // an explained Actual, never an error of the Validation.
+    private static bool IsReflectionFailure(global::System.Exception failure) =>
+        failure is global::System.ArgumentException or global::System.InvalidOperationException or global::System.MemberAccessException
+            or global::System.Reflection.TargetException or global::System.Reflection.AmbiguousMatchException or global::System.NotSupportedException;
+
+    private static string Safe(global::System.Func<string> describe)
+    {
+        try
+        {
+            return describe();
+        }
+        catch (global::System.Exception failure) when (IsReflectionFailure(failure))
+        {
+            return $"cannot use Bell: {failure.GetType().Name}";
+        }
+    }
+
     // The failure of the player's code is the check's outcome; a guard that tripped is not (the engine reports it).
     private static string Play(global::System.Func<Rig, string> script)
     {
@@ -279,7 +303,7 @@ public static class Validation
         {
             return problem.Message;
         }
-        catch (global::System.Exception failure) when (failure is global::System.ArgumentException or global::System.InvalidOperationException or global::System.MemberAccessException or global::System.Reflection.TargetException)
+        catch (global::System.Exception failure) when (IsReflectionFailure(failure))
         {
             return $"cannot use Bell: {failure.GetType().Name}";
         }
@@ -291,7 +315,7 @@ public static class Validation
 
     private static string TypeName(global::System.Type type) =>
         type.IsByRef ? "ref " + TypeName(type.GetElementType()!)
-        : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
+        : type.IsGenericType && type.Name.Contains((char)96) ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
         : type == typeof(void) ? "void"
         : type == typeof(int) ? "int"

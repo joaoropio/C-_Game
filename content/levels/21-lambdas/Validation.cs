@@ -5,11 +5,11 @@ public static class Validation
         // The player's Charms is found by name and used by reflection, so that a Multiplier that returns another delegate
         // type, an Apply with other parameters or a non-static method show up as explained checks and not as compiler
         // errors about the Validation. The functions the player returns are called through Delegate.DynamicInvoke.
-        yield return ("typeof(Charms)", "static class", CharmsKind());
-        yield return ("Charms.Multiplier returns", "Func<int, int>", ReturnTypeOf("Multiplier", typeof(int)));
-        yield return ("Charms.Above returns", "Func<int, bool>", ReturnTypeOf("Above", typeof(int)));
-        yield return ("Charms.Apply parameters", "List<int>, Func<int, int>", ApplyParameters());
-        yield return ("Charms.Apply returns", "List<int>", ReturnTypeOf("Apply", typeof(global::System.Collections.Generic.List<int>), typeof(global::System.Func<int, int>)));
+        yield return ("typeof(Charms)", "static class", Safe(CharmsKind));
+        yield return ("Charms.Multiplier returns", "Func<int, int>", Safe(() => ReturnTypeOf("Multiplier", typeof(int))));
+        yield return ("Charms.Above returns", "Func<int, bool>", Safe(() => ReturnTypeOf("Above", typeof(int))));
+        yield return ("Charms.Apply parameters", "List<int>, Func<int, int>", Safe(ApplyParameters));
+        yield return ("Charms.Apply returns", "List<int>", Safe(() => ReturnTypeOf("Apply", typeof(global::System.Collections.Generic.List<int>), typeof(global::System.Func<int, int>))));
 
         yield return ("Charms.Multiplier(3)(4)", "12", Play(() => CallFunction(Multiplier(3), 4)));
         yield return ("Charms.Multiplier(5)(2)", "10", Play(() => CallFunction(Multiplier(5), 2)));
@@ -260,6 +260,24 @@ public static class Validation
 
     private static global::System.Collections.Generic.List<int> List(params int[] numbers) => new(numbers);
 
+    // What reflection itself refuses to do with the player's Charms (a member hidden with `new`, an ambiguous name) is an
+    // explained Actual, never an error of the Validation.
+    private static bool IsReflectionFailure(global::System.Exception failure) =>
+        failure is global::System.ArgumentException or global::System.InvalidOperationException or global::System.MemberAccessException
+            or global::System.Reflection.TargetException or global::System.Reflection.AmbiguousMatchException or global::System.NotSupportedException;
+
+    private static string Safe(global::System.Func<string> describe)
+    {
+        try
+        {
+            return describe();
+        }
+        catch (global::System.Exception failure) when (IsReflectionFailure(failure))
+        {
+            return $"cannot use Charms: {failure.GetType().Name}";
+        }
+    }
+
     // The failure of the player's code is the check's outcome; a guard that tripped is not (the engine reports it).
     private static string Play(global::System.Func<string> check)
     {
@@ -271,7 +289,7 @@ public static class Validation
         {
             return problem.Message;
         }
-        catch (global::System.Exception failure) when (failure is global::System.ArgumentException or global::System.InvalidOperationException or global::System.MemberAccessException or global::System.Reflection.TargetException)
+        catch (global::System.Exception failure) when (IsReflectionFailure(failure))
         {
             return $"cannot use Charms: {failure.GetType().Name}";
         }
@@ -292,7 +310,7 @@ public static class Validation
 
     private static string TypeName(global::System.Type type) =>
         type.IsByRef ? "ref " + TypeName(type.GetElementType()!)
-        : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
+        : type.IsGenericType && type.Name.Contains((char)96) ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
         : type == typeof(void) ? "void"
         : type == typeof(int) ? "int"

@@ -89,7 +89,7 @@ internal sealed partial class PlayerCompiler
         var playerMembers = PlayerMemberNames(written, markerIndex, playerLineCount);
         var writtenDiagnostics = writtenCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         var writtenErrors = DropFollowUpsOfMissingPublic(writtenDiagnostics)
-            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel))
+            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel, request.World))
             .ToList();
         writtenErrors = CollapseRepeatedErrorsWithoutLine(DropErrorsWithoutLineWhenThePlayerHasOne(writtenErrors));
         if (writtenErrors.Count > 0)
@@ -109,7 +109,7 @@ internal sealed partial class PlayerCompiler
 
         var errors = emitResult.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers, null))
+            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers, null, request.World))
             .ToList();
         errors = CollapseRepeatedErrorsWithoutLine(errors);
 
@@ -160,7 +160,8 @@ internal sealed partial class PlayerCompiler
         int lineOffset,
         int playerLineCount,
         IReadOnlySet<string> playerMembers,
-        SemanticModel? model)
+        SemanticModel? model,
+        int world)
     {
         var message = diagnostic.GetMessage(MessageCulture);
         var position = diagnostic.Location.GetLineSpan().StartLinePosition;
@@ -168,7 +169,7 @@ internal sealed partial class PlayerCompiler
         var insidePlayerCode = diagnostic.Location.SourceTree == playerTree
             && playerLine >= 1
             && playerLine <= playerLineCount;
-        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount), model);
+        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount), model, PlayerWorld.IsIntermediate(world));
         if (insidePlayerCode)
         {
             return new CompilationError(playerLine, position.Character + 1, message, explanation);
@@ -217,7 +218,8 @@ internal sealed partial class PlayerCompiler
         bool insidePlayerCode,
         IReadOnlySet<string> playerMembers,
         bool declaredInPlayerType,
-        SemanticModel? model) =>
+        SemanticModel? model,
+        bool intermediate) =>
         diagnostic.Id switch
         {
             MissingNameErrorId => ExplainMissingName(diagnostic),
@@ -231,7 +233,10 @@ internal sealed partial class PlayerCompiler
                     ?? ExplainTypeMismatch(diagnostic),
             MissingMemberErrorId or MissingMemberOnTypeErrorId => ExplainMissingMember(diagnostic, insidePlayerCode),
             MethodGroupToNonDelegateErrorId => ExplainCountWithoutParentheses(diagnostic),
-            WrongArgumentCountErrorId => ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
+            WrongArgumentCountErrorId => ExplainDelegateCallArguments(diagnostic, model, intermediate)
+                ?? ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
+            WrongDelegateParameterCountErrorId => ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode)
+                ?? ExplainDelegateCallArguments(diagnostic, model, intermediate),
             MissingArgumentErrorId => ExplainMissingArgumentsOfCall(diagnostic, model),
             DuplicateMethodErrorId => ExplainDuplicateMethod(diagnostic),
             DuplicateDefinitionErrorId => ExplainDuplicateDefinition(diagnostic),

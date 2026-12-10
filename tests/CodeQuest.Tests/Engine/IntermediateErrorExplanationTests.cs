@@ -192,7 +192,6 @@ public class IntermediateErrorExplanationTests
 
     // Calling a delegate with the wrong number of arguments, or writing an anonymous method, is not a lambda mistake.
     [Theory]
-    [InlineData(4, "delegate int Brew(int p);\nclass U { static int Run(Brew b) => b(1, 2); }")]
     [InlineData(3, "class U { static int Run(System.Func<int, int> f) => f(1, 2); }")]
     [InlineData(4, "class U { System.Action a = delegate(int x) { }; }")]
     public void WrongDelegateParameterCount_NotALambda_NotExplained(int world, string playerCode)
@@ -201,6 +200,77 @@ public class IntermediateErrorExplanationTests
 
         Assert.Contains("does not take", error.Message);
         Assert.Null(error.Explanation);
+    }
+
+    // A delegate or event called with the wrong number of arguments (CS1593 and CS1501)
+
+    [Theory]
+    [InlineData("Rang(times);")]
+    [InlineData("Rang.Invoke(times);")]
+    [InlineData("Rang?.Invoke(times);")]
+    public void ActionEventCalledWithAValue_Explained(string call)
+    {
+        var error = Explained("class Bell { public event Action? Rang; public void Ring(int times) { " + call + " } }");
+
+        AssertExplained(
+            error,
+            "\"Rang\" is an Action: it takes no values. To send an int, use Action<int>.",
+            "\"Rang\" é um Action: não leva valores. Para enviar um int, usa Action<int>.");
+        Assert.Equal(1, error.Line);
+    }
+
+    [Fact]
+    public void ActionCalledWithTwoValues_SuggestsBothTypes() =>
+        AssertExplained(
+            Explained("class U { static void M(Action a) { a(1, \"x\"); } }"),
+            "\"a\" is an Action: it takes no values. To send 2 values, use Action<int, string>.",
+            "\"a\" é um Action: não leva valores. Para enviar 2 valores, usa Action<int, string>.");
+
+    [Fact]
+    public void ActionOfIntCalledWithTwoValues_SaysHowManyItTakes() =>
+        AssertExplained(
+            Explained("class U { static void M(Action<int> a) { a(1, 2); } }"),
+            "\"a\" is an Action<int>: it takes 1 value. To send 2 values, use Action<int, int>.",
+            "\"a\" é um Action<int>: leva 1 valor. Para enviar 2 valores, usa Action<int, int>.");
+
+    [Fact]
+    public void PlayerDelegateCalledWithTooManyValues_NamesTheDelegateWithoutSuggestingAction() =>
+        AssertExplained(
+            Explained("delegate int Brew(int p);\nclass U { static int Run(Brew b) => b(1, 2); }"),
+            "\"b\" is a Brew: it takes 1 value.",
+            "\"b\" é um Brew: leva 1 valor.");
+
+    [Fact]
+    public void FuncCalledWithTooManyValues_Explained() =>
+        AssertExplained(
+            Explained("class U { static int Run(Func<int, int> f) => f.Invoke(1, 2); }"),
+            "\"f\" is a Func<int, int>: it takes 1 value.",
+            "\"f\" é um Func<int, int>: leva 1 valor.");
+
+    [Fact]
+    public void DelegateFieldOfAnotherObjectCalledWithTooManyValues_Explained() =>
+        AssertExplained(
+            Explained("class Box { public Action? Done; }\nclass U { static void M(Box box) { box.Done?.Invoke(1); } }"),
+            "\"Done\" is an Action: it takes no values. To send an int, use Action<int>.",
+            "\"Done\" é um Action: não leva valores. Para enviar um int, usa Action<int>.");
+
+    [Theory]
+    [InlineData("class U { static void M(System.Action a) { a(1); } }")]
+    [InlineData("class U { static void M(System.Action a) { a.Invoke(1); } }")]
+    [InlineData("class U { static int M(System.Func<int, int> f) { return f(1, 2); } }")]
+    public void DelegateCalledWithTooManyValues_InEarlierWorlds_IsNotGivenTheDelegateExplanation(string playerCode)
+    {
+        var error = Explained(playerCode, world: 3);
+
+        Assert.DoesNotContain("takes", error.Explanation?.En ?? "");
+    }
+
+    [Fact]
+    public void MethodCalledWithTooManyValues_StillExplainedAsAMethod()
+    {
+        var error = Explained("class U { static void Hit() { }\nstatic void M() { Hit(3); } }");
+
+        Assert.Equal("The method \"Hit\" doesn't take 1 argument.", error.Explanation!.En);
     }
 
     // CS0070

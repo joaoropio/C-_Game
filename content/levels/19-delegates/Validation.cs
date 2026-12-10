@@ -299,7 +299,7 @@ public static class Validation
 
     private static string TypeName(global::System.Type type) =>
         type.IsByRef ? "ref " + TypeName(type.GetElementType()!)
-        : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
+        : type.IsGenericType && type.Name.Contains((char)96) ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
         : type == typeof(void) ? "void"
         : type == typeof(int) ? "int"

@@ -350,6 +350,29 @@ internal static class PlayerMessages
         $"\"{delegateName}\" recebe {expected} {(expected == 1 ? "parâmetro" : "parâmetros")}, mas a lambda tem {actual}.",
         $"\"{delegateName}\" takes {expected} {(expected == 1 ? "parameter" : "parameters")}, but the lambda has {actual}.");
 
+    // "Rang" is an Action: it takes no values. To send an int, use Action<int>. `sent` holds the types of the arguments
+    // when the delegate is a library Action and the suggestion makes sense.
+    public static LocalizedText DelegateCallArguments(string name, string delegateType, int parameters, IReadOnlyList<string>? sent)
+    {
+        var pt = $"\"{name}\" é um {delegateType}: {(parameters == 0 ? "não leva valores" : parameters == 1 ? "leva 1 valor" : $"leva {parameters} valores")}.";
+        var en = $"\"{name}\" is {(StartsWithVowel(delegateType) ? "an" : "a")} {delegateType}: {(parameters == 0 ? "it takes no values" : parameters == 1 ? "it takes 1 value" : $"it takes {parameters} values")}.";
+        if (sent is null)
+        {
+            return new LocalizedText(pt, en);
+        }
+
+        var suggestion = $"Action<{string.Join(", ", sent)}>";
+        return sent.Count == 1
+            ? new LocalizedText(
+                $"{pt} Para enviar um {sent[0]}, usa {suggestion}.",
+                $"{en} To send {(StartsWithVowel(sent[0]) ? "an" : "a")} {sent[0]}, use {suggestion}.")
+            : new LocalizedText(
+                $"{pt} Para enviar {sent.Count} valores, usa {suggestion}.",
+                $"{en} To send {sent.Count} values, use {suggestion}.");
+    }
+
+    private static bool StartsWithVowel(string text) => "aeiouAEIOU".Contains(text[0]);
+
     public static LocalizedText EventOutsideItsClass(string type, string name) => new(
         $"Fora da classe \"{type}\" só podes fazer += ou -= no evento \"{name}\".",
         $"Outside the class \"{type}\" you can only use += or -= on the event \"{name}\".");

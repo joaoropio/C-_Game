@@ -403,7 +403,7 @@ public static class Validation
     private static string TypeName(global::System.Type type) =>
         type.IsGenericParameter ? "T"
         : type.IsArray ? TypeName(type.GetElementType()!) + "[]"
-        : type.IsGenericType ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
+        : type.IsGenericType && type.Name.Contains((char)96) ? type.Name[..type.Name.IndexOf((char)96)] + "<" + GenericArguments(type) + ">"
         : type == typeof(int) ? "int"
         : type == typeof(string) ? "string"
         : type == typeof(double) ? "double"

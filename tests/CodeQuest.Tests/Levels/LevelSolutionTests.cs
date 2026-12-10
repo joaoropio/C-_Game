@@ -2802,19 +2802,6 @@ public class LevelSolutionTests
     }
 
     [Fact]
-    public async Task Level20_RangAsAnEventWithoutTheInt_RaisedWithTheInt_IsExplained()
-    {
-        var level = Find("20-events");
-        var code = Bell(rang: "public event Action? Rang;", ring: "Rang?.Invoke(times);");
-
-        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
-
-        var error = Assert.Single(result.Errors);
-        Assert.NotNull(error.Line);
-        Assert.NotNull(error.Explanation);
-    }
-
-    [Fact]
     public async Task Level20_StaticEvent_IsToldItMustNotBeStatic()
     {
         var level = Find("20-events");
@@ -3686,5 +3673,185 @@ public class LevelSolutionTests
 
         Assert.IsType<TimedOut>(await Run(level, Charms(multiplier: "return x => { while (true) { } };")));
         Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Theory]
+    [InlineData("Rang(times);")]
+    [InlineData("Rang.Invoke(times);")]
+    [InlineData("Rang?.Invoke(times);")]
+    public async Task Level20_RangAsAnEventWithoutTheInt_RaisedWithTheInt_IsExplained(string raise)
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action? Rang;", ring: raise);
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"Rang\" is an Action: it takes no values. To send an int, use Action<int>.", error.Explanation!.En);
+        Assert.Equal("\"Rang\" é um Action: não leva valores. Para enviar um int, usa Action<int>.", error.Explanation.Pt);
+    }
+
+    private const string Outer = "class Outer<T>\n{\n    public class In { }\n\n    public delegate void D(int x);\n}\n\n";
+
+    [Fact]
+    public async Task Level20_RangOfATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(rang: "public event Outer<int>.D? Rang;", ring: "Rang?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "D"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an Action<int> event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangFieldOfATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(rang: "public Outer<int>.In? Rang;", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "In"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "field"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingTakingATypeNestedInAGenericClass_IsToldItsParametersWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(ring: "", ringSignature: "public void Ring(Outer<int>.In times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangHiddenByTheDerivedBell_IsToldItCannotBeUsed()
+    {
+        var level = Find("20-events");
+        var code = "class Base\n{\n    public Action<int>? Rang { get; set; }\n}\n\n"
+            + Bell(header: "class Bell : Base", rang: "public new Func<int>? Rang { get; set; }", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "cannot use Bell: AmbiguousMatchException"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "cannot use Bell: AmbiguousMatchException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingReturningASpan_IsToldItMustNotReturnARefStruct()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(times); return default;", ringSignature: "public Span<int> Ring(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not return a ref struct"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellAsARefStruct_IsToldItMustNotBeOne()
+    {
+        var level = Find("20-events");
+        var code = "ref struct Bell\n{\n    public void Ring(int times) { }\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell must not be a ref struct"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_NoOpSubscriberInTheConstructor_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int> Rang;", ring: "Rang.Invoke(times);", extra: "\n    public Bell() { Rang += n => { }; }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_EventInitialisedWithAnEmptyDelegate_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int> Rang = delegate { };", ring: "Rang(times);");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    private const string OuterInt = "class Outer<T>\n{\n    public class In { }\n\n    public delegate int D(int x);\n}\n\n";
+
+    [Fact]
+    public async Task Level21_MultiplierReturningATypeNestedInAGenericClass_IsToldTheReturnTypeWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(multiplierType: "Outer<int>.In", multiplier: "return new Outer<int>.In();");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingATypeNestedInAGenericClass_IsToldTheParametersWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(applyParameters: "List<int> items, Outer<int>.In f", apply: "return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingADelegateNestedInAGenericClass_IsToldTheParametersWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(applyParameters: "List<int> items, Outer<int>.D f", apply: "return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, D"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_CallingTheFunctionWithTwoValues_IsExplained()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var i in items) { result.Add(f(i, i)); } return result;");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("\"f\" is a Func<int, int>: it takes 1 value.", error.Explanation!.En);
+        Assert.Equal("\"f\" é um Func<int, int>: leva 1 valor.", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level19_BrewTakingATypeNestedInAGenericClass_IsToldTheSignatureWithoutFailing()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(
+            "return 0;",
+            parameters: "Brew brew, int power",
+            brew: "class Outer<T>\n{\n    public class Item { }\n}\n\ndelegate int Brew(Outer<int>.Item power);\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "int (Item)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeReturningATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("18-generics");
+        var flask = "class Outer<T>\n{\n    public class Item { }\n}\n\nclass Flask<T>\n{\n    public bool IsEmpty { get; private set; } = true;\n\n    public void Put(T value) { IsEmpty = false; }\n\n    public Outer<int>.Item Take() { return new Outer<int>.Item(); }\n}\n\n";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(flask)));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>).Take returns", "T", "Item"), result.Checks);
     }
 }
