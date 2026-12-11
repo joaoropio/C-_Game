@@ -77,8 +77,10 @@ public static class Validation
     private static string AlchemyKind() =>
         AlchemyType() is not { } alchemy ? AlchemyProblem()
         : alchemy.IsAbstract && alchemy.IsSealed ? "static class"
+        : alchemy.IsEnum ? "enum"
         : alchemy.IsValueType ? "struct"
         : alchemy.IsInterface ? "interface"
+        : typeof(global::System.Delegate).IsAssignableFrom(alchemy) ? "delegate"
         : alchemy.IsAbstract ? "abstract class"
         : "class";
 

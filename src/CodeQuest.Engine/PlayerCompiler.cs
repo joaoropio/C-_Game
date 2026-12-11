@@ -75,7 +75,8 @@ internal sealed partial class PlayerCompiler
         var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
-        var rejected = PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
+        var rejected = GivenTypeChecker.Check(validationTree.GetRoot(), written.GetRoot(), markerIndex, playerLineCount)
+            ?? PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
             ?? ForbiddenApiChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
             ?? (PlayerWorld.IsIntermediate(request.World)
                 ? GenericExpansionChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)

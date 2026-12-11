@@ -124,6 +124,10 @@ internal static class PlayerMessages
         $"\"{name}\" já existe em todos os objetos: escreve override para o substituir.",
         $"\"{name}\" already exists on every object: write override to replace it.");
 
+    public static LocalizedText TypeAlreadyGiven(string name) => new(
+        $"\"{name}\" já é dado pelo nível: usa-o, não o declares.",
+        $"\"{name}\" is already given by the level: use it, don't declare it.");
+
     public static LocalizedText GenericExpansion(string name) => new(
         $"\"{name}\" chama-se a si próprio com um tipo cada vez maior (F<P<T>>): isso não tem fim. Usa o mesmo T.",
         $"\"{name}\" calls itself with an ever larger type (F<P<T>>): that never ends. Use the same T.");

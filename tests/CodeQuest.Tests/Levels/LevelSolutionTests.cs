@@ -4354,13 +4354,39 @@ public class LevelSolutionTests
     }
 
     [Fact]
-    public async Task Level22_PlayerDeclaringIngredient_IsACompilationError()
+    public async Task Level22_PlayerDeclaringIngredient_IsToldTheLevelGivesIt()
     {
         var level = Find("22-linq");
 
-        var result = await Run(level, "class Ingredient { }\n\n" + level.Solution);
+        var rejected = Assert.IsType<CodeRejected>(await Run(level, "class Ingredient { }\n\n" + level.Solution));
 
-        Assert.IsType<CompilationFailed>(result);
+        Assert.Equal(1, rejected.Line);
+        Assert.Equal("\"Ingredient\" is already given by the level: use it, don't declare it.", rejected.Reason.En);
+        Assert.Equal("\"Ingredient\" já é dado pelo nível: usa-o, não o declares.", rejected.Reason.Pt);
+    }
+
+    [Fact]
+    public async Task Level22_IngredientNestedInAlchemy_IsToldTheLevelGivesIt()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(extra: "\n    class Ingredient { }\n");
+
+        var rejected = Assert.IsType<CodeRejected>(await Run(level, code));
+
+        Assert.Contains("already given by the level", rejected.Reason.En);
+    }
+
+    [Theory]
+    [InlineData("enum Alchemy { A }", "enum")]
+    [InlineData("delegate int Alchemy(int x);", "delegate")]
+    [InlineData("struct Alchemy { }", "struct")]
+    public async Task Level22_AlchemyOfAnotherKind_IsShownWithItsKind(string header, string kind)
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, header));
+
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", kind), result.Checks);
     }
 
     [Fact]
