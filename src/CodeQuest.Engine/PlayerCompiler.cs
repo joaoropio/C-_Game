@@ -245,7 +245,9 @@ internal sealed partial class PlayerCompiler
             ObjectReferenceRequiredErrorId => ExplainObjectReferenceRequired(diagnostic, insidePlayerCode, playerMembers),
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
             OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers) ?? ExplainTypeParameterOperator(diagnostic),
-            UnreachableArmErrorId or UnreachableCaseErrorId => intermediate && insidePlayerCode ? PlayerMessages.UnreachablePattern : null,
+            UnreachableArmErrorId or UnreachableCaseErrorId => intermediate && insidePlayerCode ? PlayerMessages.UnreachablePattern(diagnostic.Id == UnreachableCaseErrorId) : null,
+            WithOnNonRecordErrorId => intermediate && insidePlayerCode && QuotedNames(diagnostic) is [var type, ..] ? PlayerMessages.WithOnAClass(type) : null,
+            VariableInOrOrNotPatternErrorId => intermediate && insidePlayerCode ? PlayerMessages.VariableInOrOrNotPattern : null,
             _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode),
         };
 

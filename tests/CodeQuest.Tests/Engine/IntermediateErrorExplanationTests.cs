@@ -529,9 +529,13 @@ public class IntermediateErrorExplanationTests
 
     // CS8510 and CS8120
 
-    private const string UnreachablePatternEn = "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it.";
+    private const string UnreachablePatternEn = "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the arms above already cover everything.";
 
-    private const string UnreachablePatternPt = "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois.";
+    private const string UnreachablePatternPt = "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.";
+
+    private const string UnreachableCaseEn = "This pattern is never reached: a case above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the cases above already cover everything.";
+
+    private const string UnreachableCasePt = "Este padrão nunca é alcançado: um caso mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.";
 
     [Fact]
     public void SwitchExpressionArmAfterAMoreGeneralOne_Explained()
@@ -548,7 +552,7 @@ public class IntermediateErrorExplanationTests
         var error = Explained("class U { static string M(object o) { switch (o) { case object x: return \"a\"; case int n: return \"b\"; } return \"c\"; } }");
 
         Assert.Contains("unreachable", error.Message);
-        AssertExplained(error, UnreachablePatternEn, UnreachablePatternPt);
+        AssertExplained(error, UnreachableCaseEn, UnreachableCasePt);
     }
 
     [Theory]
@@ -556,6 +560,34 @@ public class IntermediateErrorExplanationTests
     [InlineData(3)]
     public void UnreachablePattern_InEarlierWorlds_IsLeftUnexplained(int world) =>
         Assert.Null(Explained("class U { static string M(object o) => o switch { object x => \"a\", int n => \"b\" }; }", world: world).Explanation);
+
+    // CS8858 and CS8780
+
+    [Theory]
+    [InlineData("class P { }", "P")]
+    [InlineData("class Potion { public int Power { get; } }", "Potion")]
+    public void WithOnAClass_NamesTheTypeAndSuggestsARecord(string declaration, string type) =>
+        AssertExplained(
+            Explained(declaration + "\nclass U { static void M() { var p = new " + type + "(); var q = p with { }; } }"),
+            $"with only works on a record (or a struct): write record {type}(...).",
+            $"O with só funciona num record (ou numa struct): escreve record {type}(...).");
+
+    [Fact]
+    public void WithOnAClass_InTheEarlierWorlds_IsLeftUnexplained() =>
+        Assert.Null(Explained("class P { }\nclass U { static void M() { var p = new P(); var q = p with { }; } }", world: 3).Explanation);
+
+    [Theory]
+    [InlineData("int n or string => \"a\"")]
+    [InlineData("not int n => \"a\"")]
+    public void VariableInsideAnOrOrNotPattern_Explained(string arm) =>
+        AssertExplained(
+            Explained("class U { static string M(object o) => o switch { " + arm + ", _ => \"b\" }; }"),
+            "You can't create a variable inside a pattern with or/not: remove the name or split the cases.",
+            "Não podes criar uma variável dentro de um padrão com or/not: tira o nome ou separa os casos.");
+
+    [Fact]
+    public void VariableInsideAnOrPattern_InTheEarlierWorlds_IsLeftUnexplained() =>
+        Assert.Null(Explained("class U { static string M(object o) => o switch { int n or string => \"a\", _ => \"b\" }; }", world: 3).Explanation);
 
     // Level 18: generics
 

@@ -20,7 +20,7 @@ public static class Validation
         yield return Check(
             "new Potion(\"Fire\", 3).GetHashCode() == new Potion(\"Fire\", 3).GetHashCode()",
             "true",
-            () => Shown(Create("Fire", 3).GetHashCode() == Create("Fire", 3).GetHashCode()));
+            () => Shown(HashOf(Create("Fire", 3)) == HashOf(Create("Fire", 3))));
 
         const string Changed = "var p = new Potion(\"Fire\", 3); var q = p with { Power = 12 }; ";
         yield return Check(Changed + "q.Power", "12", () => Property(WithPower(Create("Fire", 3), 12), "Power"));
@@ -87,6 +87,8 @@ public static class Validation
 
     private static string PotionKind() =>
         PotionType() is not { } potion ? GenericProblem("Potion")
+        : typeof(global::System.Delegate).IsAssignableFrom(potion) ? "delegate"
+        : potion.IsEnum ? "enum"
         : potion.IsValueType ? (HasMethod(potion, "PrintMembers") ? "record struct" : "struct")
         : potion.IsInterface ? "interface"
         : potion.IsAbstract && potion.IsSealed ? "static class"
@@ -110,6 +112,11 @@ public static class Validation
             throw new ShapeException(GenericProblem("Potion"));
         }
 
+        if (potion.IsInterface || potion.IsEnum || (potion.IsAbstract && potion.IsSealed) || typeof(global::System.Delegate).IsAssignableFrom(potion))
+        {
+            throw new ShapeException("Potion must be a record");
+        }
+
         if (potion.IsAbstract)
         {
             throw new ShapeException("Potion must not be abstract");
@@ -126,6 +133,10 @@ public static class Validation
 
     private static string Property(object potion, string name) => Shown(PropertyOf(potion, name).GetValue(potion));
 
+    // GetHashCode through reflection, so that an exception of the player's override reads "throws X".
+    private static int HashOf(object potion) =>
+        (int)typeof(object).GetMethod("GetHashCode")!.Invoke(potion, null)!;
+
     // The `==` of the player's Potion: a record has the operator, a class compares references.
     private static bool Same(object left, object right)
     {
@@ -137,7 +148,13 @@ public static class Validation
     private static object WithPower(object potion, int power)
     {
         var copy = Copy(potion);
-        PropertyOf(copy, "Power").SetValue(copy, power);
+        var property = PropertyOf(copy, "Power");
+        if (property.SetMethod is null)
+        {
+            throw new ShapeException("Power must be init (with can't change it)");
+        }
+
+        property.SetValue(copy, power);
         return copy;
     }
 

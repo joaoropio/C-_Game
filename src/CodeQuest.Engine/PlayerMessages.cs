@@ -405,9 +405,21 @@ internal static class PlayerMessages
         $"Os operadores <, > não funcionam com um {typeParameter} qualquer: usa a.CompareTo(b) com where {typeParameter} : IComparable<{typeParameter}>.",
         $"The operators <, > don't work on just any {typeParameter}: use a.CompareTo(b) with where {typeParameter} : IComparable<{typeParameter}>.");
 
-    public static LocalizedText UnreachablePattern => new(
-        "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois.",
-        "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it.");
+    public static LocalizedText UnreachablePattern(bool switchStatement) => switchStatement
+        ? new(
+            "Este padrão nunca é alcançado: um caso mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.",
+            "This pattern is never reached: a case above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the cases above already cover everything.")
+        : new(
+            "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.",
+            "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the arms above already cover everything.");
+
+    public static LocalizedText WithOnAClass(string type) => new(
+        $"O with só funciona num record (ou numa struct): escreve record {type}(...).",
+        $"with only works on a record (or a struct): write record {type}(...).");
+
+    public static LocalizedText VariableInOrOrNotPattern => new(
+        "Não podes criar uma variável dentro de um padrão com or/not: tira o nome ou separa os casos.",
+        "You can't create a variable inside a pattern with or/not: remove the name or split the cases.");
 
     public static LocalizedText NullToTypeParameter(string typeParameter) => new(
         $"Um {typeParameter} pode não aceitar null: usa default.",

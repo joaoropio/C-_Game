@@ -4536,7 +4536,8 @@ public class LevelSolutionTests
         var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
 
         Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "class"), result.Checks);
-        Assert.Contains(new CheckOutcome("new Potion(\"Fire\", 3).Name", "\"Fire\"", "Potion needs a constructor (string, int)"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "false"), result.Checks);
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "no with: Potion is not a record"), result.Checks);
         Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "\"unknown\""), result.Checks);
     }
 
@@ -4919,5 +4920,83 @@ public class LevelSolutionTests
         var level = Find("23-records");
 
         Assert.IsType<CompilationFailed>(await Run(level, level.Solution + "\n\n" + RecordPotion));
+    }
+
+    [Fact]
+    public async Task Level23_UsingWithOnAClassPotion_IsToldToWriteARecord()
+    {
+        var level = Find("23-records");
+        var oracle = Oracle().Replace("\n}", "\n\n    public static Potion Boost(Potion potion) => potion with { Power = 12 };\n}");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Recipes(potion: ClassPotion, oracle: oracle)));
+
+        var error = Assert.Single(result.Errors, error => error.Message.Contains("not a valid record type"));
+        Assert.NotNull(error.Line);
+        Assert.Equal("with only works on a record (or a struct): write record Potion(...).", error.Explanation!.En);
+        Assert.Equal("O with só funciona num record (ou numa struct): escreve record Potion(...).", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level23_VariableInsideAnOrPattern_IsExplained()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(NumberArm, "        int number or long => \"number\",\n")));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("inside a pattern with or/not", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWrittenAsATernaryChain_PassesJustLikeTheSwitch()
+    {
+        var level = Find("23-records");
+        var oracle = "static class Oracle\n{\n    public static string Describe(object? thing) =>\n        thing is Potion potion ? (potion.Power >= 10 ? \"strong \" + potion.Name : \"weak \" + potion.Name)\n        : thing is int number ? \"number \" + number\n        : thing is null ? \"nothing\"\n        : \"unknown\";\n}";
+
+        var result = Assert.IsType<Passed>(await Run(level, Recipes(oracle: oracle)));
+
+        Assert.Equal(1, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level23_PowerWithoutInit_IsToldWithCannotChangeIt()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion\n{\n    public Potion(string name, int power)\n    {\n        Name = name;\n        Power = power;\n    }\n\n    public string Name { get; init; }\n\n    public int Power { get; }\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "Power must be init (with can't change it)"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_GetHashCodeThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion(string Name, int Power)\n{\n    public override int GetHashCode() => throw new InvalidOperationException();\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(
+            new CheckOutcome("new Potion(\"Fire\", 3).GetHashCode() == new Potion(\"Fire\", 3).GetHashCode()", "true", "throws InvalidOperationException"),
+            result.Checks);
+    }
+
+    [Theory]
+    [InlineData("interface Potion { }", "interface")]
+    [InlineData("static class Potion { }", "static class")]
+    [InlineData("delegate void Potion();", "delegate")]
+    [InlineData("enum Potion { Fire }", "enum")]
+    public async Task Level23_PotionThatCannotBeCreated_IsToldItMustBeARecord(string potion, string kind)
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion, oracle: FixedOracle)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", kind), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "Potion must be a record"), result.Checks);
     }
 }

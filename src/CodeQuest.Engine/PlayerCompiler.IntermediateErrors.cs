@@ -21,6 +21,8 @@ internal sealed partial class PlayerCompiler
     private const string InitOnlyAssignedErrorId = "CS8852";
     private const string UnreachableArmErrorId = "CS8510";
     private const string UnreachableCaseErrorId = "CS8120";
+    private const string WithOnNonRecordErrorId = "CS8858";
+    private const string VariableInOrOrNotPatternErrorId = "CS8780";
     private const string NullToTypeParameterErrorId = "CS0403";
 
     private const string TypeKeyPrefix = "type:";
