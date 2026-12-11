@@ -527,6 +527,36 @@ public class IntermediateErrorExplanationTests
             "\"Name\" can only be set when the object is created (init): set it in the new (new P { Name = ... }) or change init to set.",
             "\"Name\" só se define ao criar o objeto (init): escreve-o no new (new P { Name = ... }) ou troca o init por set.");
 
+    // CS8510 and CS8120
+
+    private const string UnreachablePatternEn = "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it.";
+
+    private const string UnreachablePatternPt = "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois.";
+
+    [Fact]
+    public void SwitchExpressionArmAfterAMoreGeneralOne_Explained()
+    {
+        var error = Explained("class U { static string M(object o) => o switch { object x => \"a\", int n => \"b\" }; }");
+
+        Assert.Contains("unreachable", error.Message);
+        AssertExplained(error, UnreachablePatternEn, UnreachablePatternPt);
+    }
+
+    [Fact]
+    public void SwitchStatementCaseAfterAMoreGeneralOne_Explained()
+    {
+        var error = Explained("class U { static string M(object o) { switch (o) { case object x: return \"a\"; case int n: return \"b\"; } return \"c\"; } }");
+
+        Assert.Contains("unreachable", error.Message);
+        AssertExplained(error, UnreachablePatternEn, UnreachablePatternPt);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void UnreachablePattern_InEarlierWorlds_IsLeftUnexplained(int world) =>
+        Assert.Null(Explained("class U { static string M(object o) => o switch { object x => \"a\", int n => \"b\" }; }", world: world).Explanation);
+
     // Level 18: generics
 
     private const string Compare = "static class S { public static T Larger<T>(T a, T b) { return a.CompareTo(b) > 0 ? a : b; } }";

@@ -244,6 +244,7 @@ internal sealed partial class PlayerCompiler
             ObjectReferenceRequiredErrorId => ExplainObjectReferenceRequired(diagnostic, insidePlayerCode, playerMembers),
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
             OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers) ?? ExplainTypeParameterOperator(diagnostic),
+            UnreachableArmErrorId or UnreachableCaseErrorId => intermediate && insidePlayerCode ? PlayerMessages.UnreachablePattern : null,
             _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode),
         };
 

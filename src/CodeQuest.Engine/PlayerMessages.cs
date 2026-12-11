@@ -401,6 +401,10 @@ internal static class PlayerMessages
         $"Os operadores <, > não funcionam com um {typeParameter} qualquer: usa a.CompareTo(b) com where {typeParameter} : IComparable<{typeParameter}>.",
         $"The operators <, > don't work on just any {typeParameter}: use a.CompareTo(b) with where {typeParameter} : IComparable<{typeParameter}>.");
 
+    public static LocalizedText UnreachablePattern => new(
+        "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois.",
+        "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it.");
+
     public static LocalizedText NullToTypeParameter(string typeParameter) => new(
         $"Um {typeParameter} pode não aceitar null: usa default.",
         $"A {typeParameter} may not accept null: use default.");

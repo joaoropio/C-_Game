@@ -19,6 +19,8 @@ internal sealed partial class PlayerCompiler
     private const string WrongDelegateParameterCountErrorId = "CS1593";
     private const string EventOutsideItsTypeErrorId = "CS0070";
     private const string InitOnlyAssignedErrorId = "CS8852";
+    private const string UnreachableArmErrorId = "CS8510";
+    private const string UnreachableCaseErrorId = "CS8120";
     private const string NullToTypeParameterErrorId = "CS0403";
 
     private const string TypeKeyPrefix = "type:";
