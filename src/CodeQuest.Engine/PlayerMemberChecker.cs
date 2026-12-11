@@ -26,12 +26,7 @@ internal static class PlayerMemberChecker
         }
 
         var byNode = FirstRejectedNode(root, playerLineOffset, playerLineCount, scope, world);
-        if (scope != PlayerScopeKind.File)
-        {
-            return byNode;
-        }
-
-        var byName = FirstReservedIdentifier(root, playerLineOffset, playerLineCount);
+        var byName = FirstReservedIdentifier(root, playerLineOffset, playerLineCount, scope);
         return byName is not null && (byNode is null || byName.Line < byNode.Line) ? byName : byNode;
     }
 
@@ -55,15 +50,17 @@ internal static class PlayerMemberChecker
         return null;
     }
 
-    // Everything starting with a double underscore belongs to the engine (__LoopGuard, __LimitExceededException,
+    // At file scope everything starting with a double underscore belongs to the engine (__LoopGuard, __LimitExceededException,
     // the guard fields): the player may neither declare nor mention it, or could call the guard or throw its exception.
-    private static CodeRejected? FirstReservedIdentifier(SyntaxNode root, int playerLineOffset, int playerLineCount)
+    // In every scope the name Validation is the engine's too: calling Validation.Run() from inside a method that
+    // Validation calls recurses through the engine's own frames.
+    private static CodeRejected? FirstReservedIdentifier(SyntaxNode root, int playerLineOffset, int playerLineCount, PlayerScopeKind scope)
     {
         foreach (var token in root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken)))
         {
             var line = token.GetLocation().GetLineSpan().StartLinePosition.Line;
             if (line >= playerLineOffset && line < playerLineOffset + playerLineCount
-                && token.ValueText.StartsWith("__", StringComparison.Ordinal))
+                && IsReservedIdentifier(token.ValueText, scope))
             {
                 return new CodeRejected(PlayerMessages.ReservedName(token.ValueText), line + 1 - playerLineOffset);
             }
@@ -186,6 +183,9 @@ internal static class PlayerMemberChecker
         IdentifierNameSyntax { Identifier.Text: "Object" } => true,
         _ => false,
     };
+
+    private static bool IsReservedIdentifier(string name, PlayerScopeKind scope) =>
+        name == RoslynCodeRunner.ValidationTypeName || scope == PlayerScopeKind.File && name.StartsWith("__", StringComparison.Ordinal);
 
     private static bool IsReserved(string typeName) =>
         typeName is RoslynCodeRunner.ValidationTypeName or "System";

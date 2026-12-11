@@ -38,6 +38,8 @@ internal static class ForbiddenApiChecker
         "SetIn",
         "SetOut",
         "SetError",
+        "OpenStandardOutput",
+        "OpenStandardError",
     ];
 
     public static CodeRejected? Check(SemanticModel model, SyntaxNode root, int playerLineOffset, int playerLineCount)

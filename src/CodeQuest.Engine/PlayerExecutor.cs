@@ -1,0 +1,72 @@
+using System.Reflection;
+using CodeQuest.Core;
+using CodeQuest.Core.Running;
+
+namespace CodeQuest.Engine;
+
+// Runs a compiled player assembly's Validation.Run() in this process; only the runner process calls it.
+internal static class PlayerExecutor
+{
+    public static RunResult Execute(WorkerRequest request)
+    {
+        var context = new PlayerLoadContext();
+        try
+        {
+            using var assemblyStream = new MemoryStream(request.Assembly);
+            using var pdbStream = new MemoryStream(request.Pdb);
+            var run = FindValidationMethod(context.LoadFromStream(assemblyStream, pdbStream));
+            return RunValidation(run, request);
+        }
+        catch (Exception exception) when (exception is ReflectionTypeLoadException or TypeLoadException or BadImageFormatException)
+        {
+            // A type the runtime refuses to load must not escape. Anything else (including an
+            // InvalidOperationException from a broken Validation) is an engine or content bug and stays loud.
+            return new RuntimeError(PlayerMessages.SpellFailedWhileRunning, exception.Message, null);
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    // The statement count is the server's to add: it has the player code.
+    private static RunResult RunValidation(MethodInfo run, WorkerRequest request)
+    {
+        try
+        {
+            var results = (IEnumerable<(string Case, string Expected, string Actual)>)run.Invoke(null, null)!;
+            var checks = results
+                .Select(result => new CheckOutcome(result.Case, result.Expected, result.Actual))
+                .ToList();
+
+            // A validation that caught the guard's exception must not turn the failure into a pass.
+            return RuntimeErrorExplainer.AfterTrip(TripKind(run))
+                ?? (checks.Any(check => !check.Passed)
+                    ? new ChecksFailed(checks)
+                    : new Passed(0, checks));
+        }
+        catch (Exception exception)
+        {
+            return RuntimeErrorExplainer.Classify(exception, request.PlayerLineOffset, request.PlayerLineCount, TripKind(run));
+        }
+    }
+
+    private static int TripKind(MethodInfo run) => (int)run.DeclaringType!.Assembly
+        .GetType(LoopGuardRewriter.GuardTypeName)!
+        .GetProperty(LoopGuardRewriter.TripKindName, BindingFlags.Public | BindingFlags.Static)!
+        .GetValue(null)!;
+
+    private static MethodInfo FindValidationMethod(Assembly assembly)
+    {
+        var validation = assembly.GetTypes().Where(type => type.Name == RoslynCodeRunner.ValidationTypeName).ToList() is [var single]
+            ? single
+            : throw new InvalidOperationException($"The validation source must declare exactly one type named '{RoslynCodeRunner.ValidationTypeName}'.");
+        var run = validation.GetMethod(RoslynCodeRunner.ValidationMethodName, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
+            ?? throw new InvalidOperationException(
+                $"'{RoslynCodeRunner.ValidationTypeName}' has no public static parameterless method named '{RoslynCodeRunner.ValidationMethodName}'.");
+        return typeof(IEnumerable<(string, string, string)>).IsAssignableFrom(run.ReturnType)
+            ? run
+            : throw new InvalidOperationException(
+                $"'{RoslynCodeRunner.ValidationTypeName}.{RoslynCodeRunner.ValidationMethodName}' must return IEnumerable<(string Case, string Expected, string Actual)>.");
+    }
+}

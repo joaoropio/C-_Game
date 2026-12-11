@@ -332,6 +332,10 @@ internal static class PlayerMessages
         "O feitiço chama-se a si próprio sem parar (recursão infinita).",
         "The spell keeps calling itself and never stops (infinite recursion).");
 
+    public static readonly LocalizedText StackBlown = new(
+        "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.",
+        "The spell blew the stack: there is a recursion or a chain that goes too deep.");
+
     public static readonly LocalizedText SpellFailedWhileRunning = new(
         "O feitiço falhou durante a execução.",
         "The spell failed while running.");

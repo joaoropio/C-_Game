@@ -1,5 +1,12 @@
-﻿namespace CodeQuest.Core.Running;
+﻿using System.Text.Json.Serialization;
 
+namespace CodeQuest.Core.Running;
+
+// The four outcomes of running code travel as JSON from the runner process back to the server.
+[JsonDerivedType(typeof(ChecksFailed), "checksFailed")]
+[JsonDerivedType(typeof(Passed), "passed")]
+[JsonDerivedType(typeof(TimedOut), "timedOut")]
+[JsonDerivedType(typeof(RuntimeError), "runtimeError")]
 public abstract record RunResult;
 
 public sealed record CodeRejected(LocalizedText Reason, int? Line) : RunResult;

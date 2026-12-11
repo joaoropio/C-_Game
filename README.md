@@ -34,7 +34,8 @@ Para correr só um projeto: `dotnet test tests/CodeQuest.Tests` ou `dotnet test 
 | Projeto | Responsabilidade | Depende de |
 |---|---|---|
 | `src/CodeQuest.Core` | Domínio: níveis, Grimório, textos da interface, progresso e estrelas; interface `ICodeRunner`. Só usa a BCL (`System.Text.Json`). | nada |
-| `src/CodeQuest.Engine` | Compila o código do jogador com Roslyn e executa-o num `AssemblyLoadContext` colecionável. Verifica APIs proibidas, injeta o limite de ciclos e explica erros a iniciantes. Implementa `ICodeRunner`. | Core |
+| `src/CodeQuest.Engine` | Compila o código do jogador com Roslyn (a execução vai para o processo do `CodeQuest.Runner`, num `AssemblyLoadContext` colecionável). Verifica APIs proibidas, injeta o limite de ciclos e explica erros a iniciantes. Implementa `ICodeRunner`. | Core |
+| `src/CodeQuest.Runner` | Processo de consola que executa o código já compilado do jogador (stdin: assembly; stdout: resultado em JSON). | Core, Engine |
 | `src/CodeQuest.Web` | Blazor Web App (Interactive Server): páginas, componentes, interop com o Monaco (`CodeEditor.razor.js`) e leitura do progresso no `localStorage`. | Core, Engine |
 | `tests/CodeQuest.Tests` | Testes xUnit e bUnit. | Core, Engine, Web |
 | `tests/CodeQuest.E2ETests` | Testes Playwright. | Web |
@@ -100,4 +101,4 @@ Regras do código do jogador: só são permitidos os namespaces `System`, `Syste
 
 ## Segurança
 
-O código do jogador corre no mesmo processo da aplicação, num `AssemblyLoadContext` colecionável, com uma lista de APIs permitidas, um contador que interrompe ciclos infinitos (`LoopGuardRewriter`) e um limite de 3 segundos por execução. Isto chega para uso local, mas o .NET moderno não isola código não confiável dentro do processo. Num alojamento público, o executor tem de correr num contentor ou noutra sandbox; a execução está atrás de `ICodeRunner` precisamente para isso.
+O código do jogador é compilado e verificado na aplicação, mas corre num processo à parte (`CodeQuest.Runner`, num `AssemblyLoadContext` colecionável): um estouro de pilha ou um ciclo dentro da biblioteca do .NET mata esse processo e não o servidor (o resultado é explicado ao jogador). Há uma lista de APIs permitidas, um contador que interrompe ciclos infinitos (`LoopGuardRewriter`) e um limite de 3 segundos por execução, imposto pelo servidor a matar o processo. Isto chega para uso local, mas um processo filho não é uma sandbox (tem as permissões do utilizador). Num alojamento público, o executor tem de correr num contentor ou noutra sandbox; a execução está atrás de `ICodeRunner` precisamente para isso.

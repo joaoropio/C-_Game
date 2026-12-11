@@ -219,11 +219,11 @@ public class ClearerMessagesTests
     [Fact]
     public void PlayerMethodNamedValidation_ExplainedAsReserved()
     {
-        var errors = _compiler.Compile(new RunRequest(PartialTemplate, "static int Validation() => 1;", NestedValidation)).Errors;
+        var rejected = _compiler.Compile(new RunRequest(PartialTemplate, "static int Validation() => 1;", NestedValidation)).Rejected!;
 
-        var error = Assert.Single(errors, e => e.Line == 1);
-        Assert.Equal("The name Validation is reserved; pick another name.", error.Explanation!.En);
-        Assert.Equal("O nome Validation está reservado; escolhe outro nome.", error.Explanation.Pt);
+        Assert.Equal(1, rejected.Line);
+        Assert.Equal("The name Validation is reserved; pick another name.", rejected.Reason.En);
+        Assert.Equal("O nome Validation está reservado; escolhe outro nome.", rejected.Reason.Pt);
     }
 
     [Fact]

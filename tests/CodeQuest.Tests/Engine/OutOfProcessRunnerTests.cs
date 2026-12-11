@@ -1,0 +1,142 @@
+using System.Diagnostics;
+using CodeQuest.Core;
+using CodeQuest.Core.Running;
+using CodeQuest.Engine;
+
+namespace CodeQuest.Tests.Engine;
+
+// The player's code runs in a runner process, so what the guard cannot see (recursion inside the .NET library,
+// a loop in library code) kills or outlasts that process and never the server. These programs really run here:
+// they crash a process only if the runner is not a separate process, and then this test host dies with it.
+public class OutOfProcessRunnerTests
+{
+    private const string Template = """
+        public static class Spell
+        {
+            public static int Twice(int x)
+            {
+                //{{PLAYER_CODE}}
+            }
+        }
+        """;
+
+    private const string Validation = """
+        public static class Validation
+        {
+            public static System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run()
+            {
+                yield return ("x = 2", "4", Spell.Twice(2).ToString());
+            }
+        }
+        """;
+
+    private const string StackBlown = "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.";
+
+    private readonly RoslynCodeRunner _runner = new();
+
+    private Task<RunResult> Run(string playerCode) =>
+        _runner.RunAsync(new RunRequest(Template, playerCode, Validation), Language.En, CancellationToken.None);
+
+    private async Task AssertTheNextRunStillPasses() =>
+        Assert.IsType<Passed>(await Run("return x * 2;"));
+
+    [Fact]
+    public async Task Run_NormalSolution_PassedWithItsStatementCount()
+    {
+        var passed = Assert.IsType<Passed>(await Run("return x * 2;"));
+
+        Assert.Equal(1, passed.StatementCount);
+        Assert.Equal(new CheckOutcome("x = 2", "4", "4"), Assert.Single(passed.Checks));
+    }
+
+    [Fact]
+    public async Task Run_WrongSolution_ChecksFailedWithTheOutcomes()
+    {
+        var failed = Assert.IsType<ChecksFailed>(await Run("return x + 3;"));
+
+        Assert.Equal("5", Assert.Single(failed.Checks).Actual);
+    }
+
+    [Fact]
+    public async Task Run_DeepSelectChain_ExplainsTheBlownStackAndTheNextRunPasses()
+    {
+        var error = Assert.IsType<RuntimeError>(await Run("""
+            IEnumerable<int> chain = new[] { 1 };
+            for (int i = 0; i < 100000; i++)
+            {
+                chain = chain.Select(n => n + 1);
+            }
+            return chain.Sum();
+            """));
+
+        Assert.Equal(StackBlown, error.Explanation.Pt);
+        Assert.Equal("The spell blew the stack: there is a recursion or a chain that goes too deep.", error.Explanation.En);
+        await AssertTheNextRunStillPasses();
+    }
+
+    [Fact]
+    public async Task Run_DeepValueTupleChainCompared_ExplainsTheBlownStackAndTheNextRunPasses()
+    {
+        var error = Assert.IsType<RuntimeError>(await Run("""
+            object a = 0;
+            object b = 0;
+            for (int i = 0; i < 200000; i++)
+            {
+                a = (a, 1);
+                b = (b, 1);
+            }
+            return a.Equals(b) ? 1 : 0;
+            """));
+
+        Assert.Equal(StackBlown, error.Explanation.Pt);
+        await AssertTheNextRunStillPasses();
+    }
+
+    [Fact]
+    public async Task Run_BusyLoopInsideTheLibrary_TimedOutAndTheWorkerIsKilled()
+    {
+        var clock = Stopwatch.StartNew();
+
+        var result = await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();");
+
+        Assert.IsType<TimedOut>(result);
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(10));
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(_runner.LastWorkerId!.Value));
+        await AssertTheNextRunStillPasses();
+    }
+
+    [Theory]
+    [InlineData("return Validation.Run().Count();")]
+    [InlineData("var name = nameof(Validation); return 1;")]
+    [InlineData("int Validation = 3; return Validation;")]
+    public async Task Run_PlayerMentionsValidation_Rejected(string playerCode)
+    {
+        var rejected = Assert.IsType<CodeRejected>(await Run(playerCode));
+
+        Assert.Equal("The name Validation is reserved; pick another name.", rejected.Reason.En);
+        Assert.Equal(1, rejected.Line);
+    }
+
+    [Fact]
+    public async Task Run_PlayerWritesToTheConsole_DoesNotBreakTheReply() =>
+        Assert.IsType<Passed>(await Run("Console.WriteLine(\"{\\\"Result\\\":null}\");\nreturn x * 2;"));
+
+    [Theory]
+    [InlineData("Console.OpenStandardOutput().WriteByte(1); return x;")]
+    [InlineData("Console.OpenStandardError().WriteByte(1); return x;")]
+    public async Task Run_PlayerOpensTheRawOutputStreams_Rejected(string playerCode) =>
+        Assert.IsType<CodeRejected>(await Run(playerCode));
+
+    [Fact]
+    public async Task Run_PlayerCallsValidationInsideATypeAtFileLevel_Rejected()
+    {
+        var request = new RunRequest(
+            "// {{PLAYER_CODE}}",
+            "class Tower { public static int Height() => Validation.Run().Count(); }",
+            "public static class Validation { public static System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run() { yield return (\"a\", \"1\", Tower.Height().ToString()); } }");
+
+        var rejected = Assert.IsType<CodeRejected>(await _runner.RunAsync(request, Language.En, CancellationToken.None));
+
+        Assert.Equal("The name Validation is reserved; pick another name.", rejected.Reason.En);
+    }
+}

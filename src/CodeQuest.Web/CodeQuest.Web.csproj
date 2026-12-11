@@ -11,5 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="..\CodeQuest.Core\CodeQuest.Core.csproj" />
     <ProjectReference Include="..\CodeQuest.Engine\CodeQuest.Engine.csproj" />
+    <ProjectReference Include="..\CodeQuest.Runner\CodeQuest.Runner.csproj" />
   </ItemGroup>
 </Project>
