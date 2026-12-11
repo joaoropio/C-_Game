@@ -7,6 +7,8 @@ namespace CodeQuest.Engine;
 // Runs a compiled player assembly's Validation.Run() in this process; only the runner process calls it.
 internal static class PlayerExecutor
 {
+    private const int MaxShownLength = 10_000;
+
     public static RunResult Execute(WorkerRequest request)
     {
         var context = new PlayerLoadContext();
@@ -36,7 +38,7 @@ internal static class PlayerExecutor
         {
             var results = (IEnumerable<(string Case, string Expected, string Actual)>)run.Invoke(null, null)!;
             var checks = results
-                .Select(result => new CheckOutcome(result.Case, result.Expected, result.Actual))
+                .Select(result => new CheckOutcome(result.Case, result.Expected, Shortened(result.Actual, result.Expected)))
                 .ToList();
 
             // A validation that caught the guard's exception must not turn the failure into a pass.
@@ -50,6 +52,11 @@ internal static class PlayerExecutor
             return RuntimeErrorExplainer.Classify(exception, request.PlayerLineOffset, request.PlayerLineCount, TripKind(run));
         }
     }
+
+    // A huge value (a string of millions of characters) must not become a huge reply; one equal to the expected
+    // value is left alone, so a check never changes from passing to failing.
+    private static string Shortened(string actual, string expected) =>
+        actual.Length > MaxShownLength && actual != expected ? actual[..MaxShownLength] + "…" : actual;
 
     private static int TripKind(MethodInfo run) => (int)run.DeclaringType!.Assembly
         .GetType(LoopGuardRewriter.GuardTypeName)!

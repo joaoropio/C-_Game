@@ -13,6 +13,8 @@ public static class WorkerHost
         Console.SetOut(TextWriter.Null);
         using var watchdog = new Timer(_ => Environment.Exit(1), null, OrphanLimit, Timeout.InfiniteTimeSpan);
         var request = WorkerProtocol.ReadRequest(input);
+        output.WriteByte(WorkerProtocol.Started);
+        output.Flush();
         WorkerReply? reply = null;
 
         // A dedicated thread, as the in-process executor used, so the player's stack budget stays the same.
@@ -30,8 +32,9 @@ public static class WorkerHost
         {
             return new WorkerReply(PlayerExecutor.Execute(request), null);
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception)
         {
+            // The player's own failures are classified inside; what reaches here is a fault of the engine or the level.
             return new WorkerReply(null, exception.Message);
         }
     }

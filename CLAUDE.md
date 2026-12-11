@@ -25,7 +25,7 @@ Jogo web em que o jogador avança numa masmorra escrevendo código C#. Cada sala
 | Projeto | Responsabilidade | Depende de |
 |---|---|---|
 | `CodeQuest.Core` | Domínio: níveis, desafios, Grimório, progresso; interface `ICodeRunner`. Sem dependências externas. | — |
-| `CodeQuest.Engine` | Compila o código do jogador com Roslyn (`Microsoft.CodeAnalysis.CSharp`) e compila o código do jogador com Roslyn e envia-o a um processo à parte (`CodeQuest.Runner`), que o executa num `AssemblyLoadContext` colecionável. Implementa `ICodeRunner`. | Core |
+| `CodeQuest.Engine` | Compila o código do jogador com Roslyn (`Microsoft.CodeAnalysis.CSharp`) e envia-o a um processo à parte (`CodeQuest.Runner`), que o executa num `AssemblyLoadContext` colecionável. Implementa `ICodeRunner`. | Core |
 | `CodeQuest.Runner` | Aplicação de consola: lê o assembly compilado do stdin, corre a `Validation` e escreve o resultado em JSON no stdout. Tem de estar ao lado de quem usa o motor (Web e testes referenciam-no). | Core, Engine |
 | `CodeQuest.Web` | Blazor Web App com render mode Interactive Server; componentes Razor; interop com Monaco; conteúdo em JSON. | Core, Engine |
 | `CodeQuest.Tests` | Testes xUnit do domínio, do motor e de cada nível; testes bUnit dos componentes. | Core, Engine, Web |

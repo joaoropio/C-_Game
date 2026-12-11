@@ -10,7 +10,14 @@ public sealed class RoslynCodeRunner : ICodeRunner
     internal const string ValidationMethodName = "Run";
 
     private readonly PlayerCompiler _compiler = new();
-    private readonly OutOfProcessExecutor _executor = new();
+    private readonly OutOfProcessExecutor _executor;
+
+    public RoslynCodeRunner()
+        : this(new OutOfProcessExecutor())
+    {
+    }
+
+    internal RoslynCodeRunner(OutOfProcessExecutor executor) => _executor = executor;
 
     internal int? LastWorkerId => _executor.LastWorkerId;
 

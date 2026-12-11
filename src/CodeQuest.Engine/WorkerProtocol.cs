@@ -11,6 +11,9 @@ internal sealed record WorkerReply(RunResult? Result, string? EngineError);
 
 internal static class WorkerProtocol
 {
+    // The first byte the runner writes, once it has read the request and before the spell starts.
+    public const byte Started = 1;
+
     public static void WriteRequest(Stream stream, WorkerRequest request)
     {
         using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);

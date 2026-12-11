@@ -1,32 +1,41 @@
 using System.Diagnostics;
+using System.Text;
 using CodeQuest.Core.Running;
 
 namespace CodeQuest.Engine;
 
 // Runs a compiled player assembly in a runner process, so whatever kills it (a stack overflow in library
 // code, FailFast) or never ends (a loop the guard cannot see) costs one process and not the server.
-internal sealed class OutOfProcessExecutor
+// The runner writes WorkerProtocol.Started once it has read the request: a death before that is the runner
+// being broken (an engine fault, loud), a death after it with no reply is the player's spell (a blown stack).
+internal sealed class OutOfProcessExecutor(string? workerPath = null)
 {
-    private static readonly string WorkerPath = Path.Combine(
+    private const int MaxReplyBytes = 16 * 1024 * 1024;
+    private const int MaxErrorTextChars = 2000;
+
+    private static readonly string DefaultWorkerPath = Path.Combine(
         AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "CodeQuest.Runner.exe" : "CodeQuest.Runner");
 
     private static readonly TimeSpan WallClockLimit = TimeSpan.FromSeconds(3);
+
+    private readonly string _workerPath = workerPath ?? DefaultWorkerPath;
 
     // The process of the latest run, so a test can check that a timed-out one was killed.
     internal int? LastWorkerId { get; private set; }
 
     public async Task<RunResult> ExecuteAsync(WorkerRequest request, CancellationToken cancellationToken)
     {
-        if (!File.Exists(WorkerPath))
+        if (!File.Exists(_workerPath))
         {
-            throw new FileNotFoundException($"The runner process was not found next to the application: {WorkerPath}", WorkerPath);
+            throw new FileNotFoundException($"The runner process was not found next to the application: {_workerPath}", _workerPath);
         }
 
-        using var worker = Process.Start(new ProcessStartInfo(WorkerPath)
+        using var worker = Process.Start(new ProcessStartInfo(_workerPath)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         })!;
@@ -36,12 +45,24 @@ internal sealed class OutOfProcessExecutor
         limit.CancelAfter(WallClockLimit);
         try
         {
-            var output = new MemoryStream();
-            var reading = worker.StandardOutput.BaseStream.CopyToAsync(output, limit.Token);
-            await SendAsync(worker, request);
-            await reading;
+            var errorText = ReadErrorTextAsync(worker.StandardError);
+            var reply = new MemoryStream();
+            var reading = ReadCappedAsync(worker.StandardOutput.BaseStream, reply, limit.Token);
+            var sent = await SendAsync(worker, request, limit.Token);
+            if (await reading)
+            {
+                return new RuntimeError(PlayerMessages.ResultTooBig, "The runner's reply went over the size limit.", null);
+            }
+
             await worker.WaitForExitAsync(limit.Token);
-            return ToResult(WorkerProtocol.ReadReply(output.ToArray()));
+            var bytes = reply.ToArray();
+            if (!sent || bytes is not [WorkerProtocol.Started, ..])
+            {
+                throw new InvalidOperationException(
+                    $"The runner process failed before running the spell (exit code {worker.ExitCode}): {await errorText}");
+            }
+
+            return ToResult(WorkerProtocol.ReadReply(bytes.AsSpan(1).ToArray()));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -53,21 +74,57 @@ internal sealed class OutOfProcessExecutor
         }
     }
 
-    // A worker that already died (before reading everything) closes the pipe; its exit explains why.
-    private static async Task SendAsync(Process worker, WorkerRequest request)
+    // A worker that died before reading everything closes the pipe; its exit code and stderr explain why.
+    private static async Task<bool> SendAsync(Process worker, WorkerRequest request, CancellationToken token)
     {
         try
         {
-            WorkerProtocol.WriteRequest(worker.StandardInput.BaseStream, request);
-            await worker.StandardInput.BaseStream.FlushAsync();
+            using var message = new MemoryStream();
+            WorkerProtocol.WriteRequest(message, request);
+            await worker.StandardInput.BaseStream.WriteAsync(message.GetBuffer().AsMemory(0, (int)message.Length), token);
+            await worker.StandardInput.BaseStream.FlushAsync(token);
             worker.StandardInput.Close();
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
     }
 
-    // No reply means the process died on its own: only a stack overflow or a crash does that to a run.
+    // True when the runner sent more than the cap: the rest is not read, so a reply cannot eat the server's memory.
+    private static async Task<bool> ReadCappedAsync(Stream source, MemoryStream target, CancellationToken token)
+    {
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await source.ReadAsync(buffer, token)) > 0)
+        {
+            if (target.Length + read > MaxReplyBytes)
+            {
+                return true;
+            }
+
+            target.Write(buffer, 0, read);
+        }
+
+        return false;
+    }
+
+    // Drains stderr to the end (a full pipe would block the runner) but keeps only the start of it.
+    private static async Task<string> ReadErrorTextAsync(StreamReader stderr)
+    {
+        var kept = new StringBuilder();
+        var buffer = new char[1024];
+        int read;
+        while ((read = await stderr.ReadAsync(buffer)) > 0)
+        {
+            kept.Append(buffer, 0, Math.Min(read, Math.Max(0, MaxErrorTextChars - kept.Length)));
+        }
+
+        return kept.ToString().Trim();
+    }
+
+    // No reply after the runner had started means the process died on its own: only a stack overflow or a crash does that to a run.
     private static RunResult ToResult(WorkerReply? reply) => reply switch
     {
         { EngineError: { } error } => throw new InvalidOperationException(error),
@@ -77,9 +134,16 @@ internal sealed class OutOfProcessExecutor
 
     private static async Task KillAsync(Process worker)
     {
-        if (!worker.HasExited)
+        try
         {
-            worker.Kill(entireProcessTree: true);
+            if (!worker.HasExited)
+            {
+                worker.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            // It exited by itself between the check and the kill, or part of its tree could not be ended.
         }
 
         await worker.WaitForExitAsync();
