@@ -9,6 +9,8 @@ public sealed class RoslynCodeRunner : ICodeRunner
     internal const string ValidationTypeName = "Validation";
     internal const string ValidationMethodName = "Run";
 
+    private const int CompileStackBytes = 256 * 1024 * 1024;
+
     private readonly PlayerCompiler _compiler = new();
     private readonly OutOfProcessExecutor _executor;
 
@@ -29,7 +31,7 @@ public sealed class RoslynCodeRunner : ICodeRunner
             return rejected;
         }
 
-        var outcome = _compiler.Compile(request);
+        var outcome = await OnLargeStack(() => _compiler.Compile(request), cancellationToken);
         if (outcome.Rejected is not null)
         {
             return outcome.Rejected;
@@ -44,7 +46,34 @@ public sealed class RoslynCodeRunner : ICodeRunner
             new WorkerRequest(outcome.Assembly, outcome.Pdb, outcome.PlayerLineOffset, outcome.PlayerLineCount),
             cancellationToken);
         return result is Passed passed
-            ? passed with { StatementCount = StatementCounter.Count(request.PlayerCode, outcome.Scope) }
+            ? passed with { StatementCount = await OnLargeStack(() => StatementCounter.Count(request.PlayerCode, outcome.Scope), cancellationToken) }
             : result;
+    }
+
+    // Roslyn's parser and binder recurse once per level of nesting, and a stack overflow cannot be caught: it would
+    // end the server. So parsing, every static check and the compile run on a thread with a large stack, as the
+    // worker does for the player's code. The thread itself cannot be cancelled; a cancelled caller just stops waiting.
+    private static Task<T> OnLargeStack<T>(Func<T> work, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var finished = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    finished.SetResult(work());
+                }
+                catch (Exception exception)
+                {
+                    finished.SetException(exception);
+                }
+            },
+            CompileStackBytes)
+        {
+            IsBackground = true,
+        };
+        thread.Start();
+        return finished.Task.WaitAsync(cancellationToken);
     }
 }

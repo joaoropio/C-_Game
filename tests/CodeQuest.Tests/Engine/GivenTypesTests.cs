@@ -64,4 +64,18 @@ public class GivenTypesTests
     [Fact]
     public async Task LevelThatGivesNoTypes_AcceptsAnyName() =>
         Assert.IsType<Passed>(await Run("class Gift { }", PlainValidation));
+
+    // The class a class-scope template declares (the Validation reopens it) is not a type the level gives.
+    [Fact]
+    public async Task ClassScopeTemplateWrapper_IsNotReportedAsGivenByTheLevel()
+    {
+        const string wrapped = "public partial class Spell { public static class Validation { public static global::System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run() { yield return (\"p\", \"1\", \"1\"); } } }";
+
+        var rejected = Assert.IsType<CodeRejected>(await _runner.RunAsync(
+            new RunRequest("public partial class Spell\n{\n    // {{PLAYER_CODE}}\n}", "class Spell { }", wrapped, 2),
+            Language.En,
+            CancellationToken.None));
+
+        Assert.DoesNotContain("already given", rejected.Reason.En);
+    }
 }

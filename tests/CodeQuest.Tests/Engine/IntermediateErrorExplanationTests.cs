@@ -348,7 +348,6 @@ public class IntermediateErrorExplanationTests
 
     // Only Nullable<T> to T: other conversions keep the generic type message.
     [Theory]
-    [InlineData("static void M(int? power) { long x = power; }", "int?", "long")]
     [InlineData("static void M(double power) { int x = power; }", "double", "int")]
     [InlineData("static void M() { int x = 5.5; }", "double", "int")]
     public void OtherTypeMismatches_KeepTheTypeMessage(string method, string from, string to)
@@ -493,10 +492,10 @@ public class IntermediateErrorExplanationTests
     }
 
     [Fact]
-    public void NullableValuePassedAsAnotherType_KeepsTheTypeMessage() =>
+    public void NullableValuePassedAsANonNumericType_KeepsTheTypeMessage() =>
         Assert.Contains(
-            "is of type int?, but long is needed",
-            Explained("class U { static void F(long x) { } static void M(int? power) { F(power); } }").Explanation!.En);
+            "is of type int?, but string is needed",
+            Explained("class U { static void F(string x) { } static void M(int? power) { F(power); } }").Explanation!.En);
 
     // CS0070 and CS8852 look-alikes in the earlier worlds keep their own messages (events are rejected there).
     [Theory]
@@ -649,4 +648,76 @@ public class IntermediateErrorExplanationTests
     [Fact]
     public void NullReturnedForAClassConstrainedTypeParameter_CompilesWithoutErrors() =>
         Assert.Empty(Errors("static class S { public static T? Pick<T>(T a) where T : class { return null; } }"));
+
+    // Final wave: `with` advice only where `record X(...)` is a real fix
+
+    [Theory]
+    [InlineData("class U { static void M() { var s = \"a\"; var q = s with { }; } }")]
+    [InlineData("class U { static void M<T>(T s) { var q = s with { }; } }")]
+    [InlineData("class U { static void M(List<int> s) { var q = s with { }; } }")]
+    [InlineData("interface I { }\nclass U { static void M(I s) { var q = s with { }; } }")]
+    [InlineData("class Box<T> { }\nclass U { static void M(Box<int> s) { var q = s with { }; } }")]
+    public void WithOnSomethingThatCannotBecomeARecord_DoesNotSuggestOne(string playerCode) =>
+        AssertExplained(
+            Explained(playerCode),
+            "with only works on a record or a struct.",
+            "O with só funciona num record ou numa struct.");
+
+    // A method group wanted, a call given
+
+    [Theory]
+    [InlineData("static int Double(int x) => x * 2; static int ApplyTwice(Func<int, int> f, int x) => f(f(x)); static int M() => ApplyTwice(Double(3), 3);", "Double")]
+    [InlineData("delegate int Op(int x);\nclass V { public static int Double(int x) => x * 2; }\nclass W { static int Apply(Op f, int x) => f(x); static int M() => Apply(V.Double(3), 3); }", "Double")]
+    public void CallGivenWhereADelegateIsWanted_SuggestsTheMethodWithoutParentheses(string members, string method) =>
+        AssertExplained(
+            Explained(members.StartsWith("delegate", StringComparison.Ordinal) ? members : "class U { " + members + " }"),
+            $"Pass the method without parentheses: {method}.",
+            $"Passa o método sem parênteses: {method}.");
+
+    [Fact]
+    public void WrongValueWhereADelegateIsWanted_KeepsTheTypeMessage() =>
+        Assert.DoesNotContain(
+            "without parentheses",
+            Explained("class U { static int ApplyTwice(Func<int, int> f, int x) => f(f(x)); static int Three() => 3; static int M() => ApplyTwice(5, 3); }").Explanation!.En);
+
+    [Fact]
+    public void CallGivenWhereADelegateIsWanted_InTheEarlierWorlds_IsLeftAlone() =>
+        Assert.DoesNotContain(
+            "without parentheses",
+            Explained("class U { static int Double(int x) => x * 2; static int ApplyTwice(Func<int, int> f, int x) => f(f(x)); static int M() => ApplyTwice(Double(3), 3); }", world: 3).Explanation!.En);
+
+    // int? to any numeric type: `?? 0`
+
+    [Theory]
+    [InlineData("static int M(int? power) => Math.Abs(power);")]
+    [InlineData("static long M(int? power) { long x = power; return x; }")]
+    [InlineData("int? p; int M() { return this.p; }")]
+    public void NullableIntWhereANumberIsNeeded_SuggestsTheFallback(string members)
+    {
+        var explanation = Explained("class U { " + members + " }").Explanation!;
+
+        Assert.Contains("can be null (int?): use ", explanation.En);
+        Assert.Contains(" ?? 0 or ", explanation.En);
+    }
+
+    [Fact]
+    public void NullableIntWhereAStringIsNeeded_KeepsTheTypeMessage() =>
+        Assert.DoesNotContain("can be null", Explained("class U { static string M(int? power) { string s = power; return s; } }").Explanation!.En);
+
+    [Fact]
+    public void ThisMemberThatIsNullable_NamesThisInTheAdvice() =>
+        Assert.Equal(
+            "\"this.p\" can be null (int?): use this.p ?? 0 or this.p.Value.",
+            Explained("class U { int? p; int M() { return this.p; } }").Explanation!.En);
+
+    // One mistake, one explanation: calling an event from outside
+
+    [Fact]
+    public void EventCalledFromOutsideWithTheWrongNumberOfArguments_IsExplainedOnce()
+    {
+        var errors = Errors("class Bell { public event System.Action? Rang; }\nclass U { static void M() { var b = new Bell(); b.Rang(1); } }");
+
+        var only = Assert.Single(errors);
+        Assert.Equal("Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".", only.Explanation!.En);
+    }
 }

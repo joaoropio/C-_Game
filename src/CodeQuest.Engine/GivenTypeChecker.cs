@@ -6,6 +6,8 @@ namespace CodeQuest.Engine;
 
 // A level's Validation may declare types for the player to use (the Ingredient of the LINQ level). A player type with
 // the same name would clash inside the hidden file with an error that has no line, so it is rejected on the player's line.
+// It runs after the member checks, so the wrapper class a class-scope template declares (`Spell`, which the Validation
+// reopens) is never mistaken for a type the level gives: the player cannot declare types there at all.
 internal static class GivenTypeChecker
 {
     private const string ValidationTypeName = "Validation";

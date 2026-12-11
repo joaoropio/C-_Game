@@ -7,8 +7,17 @@ namespace CodeQuest.Engine;
 
 internal static class PlayerCodePrecheck
 {
+    // Roslyn's parser and binder recurse once per nesting level: past this length, code that is nothing but
+    // nesting can overflow even the large compile stack. No lesson needs a spell this long.
+    internal const int MaxLength = 20_000;
+
     public static CodeRejected? Check(string playerCode)
     {
+        if (playerCode.Length > MaxLength)
+        {
+            return new CodeRejected(PlayerMessages.SpellTooLong, null);
+        }
+
         var tokens = SyntaxFactory.ParseTokens(playerCode)
             .Where(t => !t.IsKind(SyntaxKind.EndOfFileToken))
             .ToList();

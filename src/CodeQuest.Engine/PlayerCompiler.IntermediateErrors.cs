@@ -250,6 +250,64 @@ internal sealed partial class PlayerCompiler
             ? PlayerMessages.EventOutsideItsClass(SymbolPath(type)[^1], SymbolPath(eventSymbol)[^1])
             : null;
 
+    // "The receiver type 'P' is not a valid record type and is not a struct type." The advice to write `record P(...)` only
+    // fits a non-generic class the player declared; a string, a library type, an interface or a type parameter cannot
+    // become a record, so those only learn what `with` works on.
+    private static LocalizedText ExplainWithOnNonRecord(Diagnostic diagnostic, SemanticModel? model, IReadOnlySet<string> playerMembers)
+    {
+        var receiver = model is not null
+            && diagnostic.Location.SourceTree == model.SyntaxTree
+            && diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan)
+                .AncestorsAndSelf().OfType<WithExpressionSyntax>().FirstOrDefault() is { } with
+                ? model.GetTypeInfo(with.Expression).Type
+                : null;
+        return receiver is INamedTypeSymbol { TypeKind: TypeKind.Class, IsGenericType: false, IsRecord: false } type
+            && playerMembers.Contains(TypeKey(type.Name))
+            ? PlayerMessages.WithOnAClass(type.Name)
+            : PlayerMessages.WithOnANonRecord;
+    }
+
+    // "Argument 1: cannot convert from 'int' to 'System.Func<int, int>'" for `ApplyTwice(Double(3), 3)`: the player called
+    // the method where the method itself is wanted.
+    private static LocalizedText? ExplainCallPassedAsDelegate(Diagnostic diagnostic, SemanticModel? model, bool intermediate)
+    {
+        if (!intermediate
+            || model is null
+            || diagnostic.Location.SourceTree != model.SyntaxTree
+            || diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan).AncestorsAndSelf().OfType<ArgumentSyntax>().FirstOrDefault()
+                is not { Expression: InvocationExpressionSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax } call, Parent: ArgumentListSyntax { Parent: { } receiver } list } argument
+            || model.GetSymbolInfo(call).Symbol is not IMethodSymbol)
+        {
+            return null;
+        }
+
+        var index = list.Arguments.IndexOf(argument);
+        var info = model.GetSymbolInfo(receiver);
+        var wantsADelegate = (info.Symbol is { } resolved ? [resolved] : info.CandidateSymbols).OfType<IMethodSymbol>()
+            .Any(method => index < method.Parameters.Length && method.Parameters[index].Type.TypeKind == TypeKind.Delegate);
+        return wantsADelegate
+            ? PlayerMessages.CallPassedAsMethod(call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.Text : ((IdentifierNameSyntax)call.Expression).Identifier.Text)
+            : null;
+    }
+
+    // Calling an event from outside its class (`b.Rang(1)`) is one mistake, reported by CS0070; the compiler then also
+    // checks the call against the delegate (wrong argument count), which only says the same thing a second time.
+    private static List<Diagnostic> DropFollowUpsOfEventCalledOutside(List<Diagnostic> diagnostics)
+    {
+        var calls = diagnostics
+            .Where(d => d.Id == EventOutsideItsTypeErrorId && d.Location.SourceTree is not null)
+            .Select(d => d.Location.SourceTree!.GetRoot().FindNode(d.Location.SourceSpan).AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault())
+            .OfType<InvocationExpressionSyntax>()
+            .ToHashSet();
+        return calls.Count == 0
+            ? diagnostics
+            : diagnostics
+                .Where(d => d.Id == EventOutsideItsTypeErrorId
+                    || d.Location.SourceTree is null
+                    || !d.Location.SourceTree.GetRoot().FindNode(d.Location.SourceSpan).AncestorsAndSelf().Any(calls.Contains))
+                .ToList();
+    }
+
     // "Cannot implicitly convert type 'int?' to 'int'": only the value type's own Nullable<T>, written as a plain
     // name or member path, so that `?? 0` and `.Value` can be appended to it.
     // Only in the player's own code: the Validation's expression is not something the player can add `??` to. A
@@ -258,7 +316,7 @@ internal sealed partial class PlayerCompiler
     {
         if (!insidePlayerCode
             || QuotedNames(diagnostic) is not [var source, var target]
-            || source != target + "?"
+            || !IsNullableOf(source, target)
             || NullableExpression(diagnostic) is not { } expression)
         {
             return null;
@@ -266,6 +324,11 @@ internal sealed partial class PlayerCompiler
 
         return PlayerMessages.NullableToValue(expression, source, ValueWhenNull(target));
     }
+
+    // `int?` is the nullable of `int`, and of any other numeric type it can be asked for (`Math.Abs(power)` tries `short`,
+    // `byte`, `decimal`... first): `?? 0` is right for all of them.
+    private static bool IsNullableOf(string source, string target) =>
+        source == target + "?" || source.EndsWith('?') && NumericTypes.Contains(source[..^1]) && NumericTypes.Contains(target);
 
     private static string? NullableExpression(Diagnostic diagnostic)
     {
@@ -283,7 +346,8 @@ internal sealed partial class PlayerCompiler
     }
 
     private static bool IsPlainValue(string text) => PlainValueExpression().IsMatch(text)
-        && text.Split('.').All(part => SyntaxFacts.GetKeywordKind(part.Replace("()", "")) == SyntaxKind.None);
+        && text.Split('.').Select((part, index) => index == 0 && part == "this" ? "" : part.Replace("()", ""))
+            .All(part => part.Length == 0 || SyntaxFacts.GetKeywordKind(part) == SyntaxKind.None);
 
     private static string ValueWhenNull(string type) => type switch
     {

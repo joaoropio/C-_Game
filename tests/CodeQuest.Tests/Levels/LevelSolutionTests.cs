@@ -2692,7 +2692,7 @@ public class LevelSolutionTests
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
         Assert.Contains("cannot convert from 'int' to 'Brew'", error.Message);
-        Assert.Equal("The value is of type int, but Brew is needed here.", error.Explanation!.En);
+        Assert.Equal("Pass the method without parentheses: Double.", error.Explanation!.En);
     }
 
     [Fact]

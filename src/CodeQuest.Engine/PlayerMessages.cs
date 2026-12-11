@@ -8,6 +8,10 @@ internal static class PlayerMessages
         "Ainda não escreveste nenhum feitiço.",
         "You haven't written any spell yet.");
 
+    public static readonly LocalizedText SpellTooLong = new(
+        "O feitiço é comprido demais (mais de 20 000 caracteres).",
+        "The spell is too long (more than 20,000 characters).");
+
     public static LocalizedText ExtraClosingBrace(int line) => new(
         $"Tens uma \"}}\" a mais na linha {line}.",
         $"There's an extra \"}}\" on line {line}.");
@@ -424,6 +428,14 @@ internal static class PlayerMessages
     public static LocalizedText WithOnAClass(string type) => new(
         $"O with só funciona num record (ou numa struct): escreve record {type}(...).",
         $"with only works on a record (or a struct): write record {type}(...).");
+
+    public static LocalizedText WithOnANonRecord => new(
+        "O with só funciona num record ou numa struct.",
+        "with only works on a record or a struct.");
+
+    public static LocalizedText CallPassedAsMethod(string method) => new(
+        $"Passa o método sem parênteses: {method}.",
+        $"Pass the method without parentheses: {method}.");
 
     public static LocalizedText VariableInOrOrNotPattern => new(
         "Não podes criar uma variável dentro de um padrão com or/not: tira o nome ou separa os casos.",

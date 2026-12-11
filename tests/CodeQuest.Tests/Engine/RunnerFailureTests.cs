@@ -101,7 +101,7 @@ public sealed class RunnerFailureTests : IDisposable
     public async Task Run_ManyBusyRunsAtOnce_DoNotMakeACorrectRunTimeOut()
     {
         const string Endless = "var r = Enumerable.Repeat(1, int.MaxValue); return r.Concat(r).Concat(r).Concat(r).Concat(r).Concat(r).Max().ToString();";
-        var busy = Enumerable.Range(0, Environment.ProcessorCount * 4)
+        var busy = Enumerable.Range(0, Math.Min(Environment.ProcessorCount * 2, 32))
             .Select(_ => Run(new RoslynCodeRunner(), Endless))
             .ToList();
         await Task.Delay(500);

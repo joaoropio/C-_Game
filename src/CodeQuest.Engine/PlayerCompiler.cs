@@ -75,8 +75,8 @@ internal sealed partial class PlayerCompiler
         var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
-        var rejected = GivenTypeChecker.Check(validationTree.GetRoot(), written.GetRoot(), markerIndex, playerLineCount)
-            ?? PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
+        var rejected = PlayerMemberChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
+            ?? GivenTypeChecker.Check(validationTree.GetRoot(), written.GetRoot(), markerIndex, playerLineCount)
             ?? ForbiddenApiChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
             ?? (PlayerWorld.IsIntermediate(request.World)
                 ? GenericExpansionChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
@@ -89,7 +89,7 @@ internal sealed partial class PlayerCompiler
 
         var playerMembers = PlayerMemberNames(written, markerIndex, playerLineCount);
         var writtenDiagnostics = writtenCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-        var writtenErrors = DropFollowUpsOfMissingPublic(writtenDiagnostics)
+        var writtenErrors = DropFollowUpsOfEventCalledOutside(DropFollowUpsOfMissingPublic(writtenDiagnostics))
             .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel, request.World))
             .ToList();
         writtenErrors = CollapseRepeatedErrorsWithoutLine(DropErrorsWithoutLineWhenThePlayerHasOne(writtenErrors));
@@ -131,6 +131,8 @@ internal sealed partial class PlayerCompiler
         return errors.Where(error => error.Line is not null || seen.Add(error)).ToList();
     }
 
+    // concurrentBuild is off so the whole compile stays on the calling thread, whose large stack the deep-nesting guard
+    // relies on (the default compiles method bodies on pool threads with a small one).
     // From World 4 the nullable context is on, so `string?` means something and does not raise CS8632. Nullable warnings
     // are never shown to the player (only errors are), like every other warning.
     private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> trees, int world) => CSharpCompilation.Create(
@@ -139,7 +141,8 @@ internal sealed partial class PlayerCompiler
         References.Value,
         new CSharpCompilationOptions(
             OutputKind.DynamicallyLinkedLibrary,
-            nullableContextOptions: PlayerWorld.IsIntermediate(world) ? NullableContextOptions.Enable : NullableContextOptions.Disable));
+            nullableContextOptions: PlayerWorld.IsIntermediate(world) ? NullableContextOptions.Enable : NullableContextOptions.Disable,
+            concurrentBuild: false));
 
     private static SyntaxTree GuardPlayerCode(
         SyntaxTree written,
@@ -230,6 +233,7 @@ internal sealed partial class PlayerCompiler
                 ExplainNullableToValue(diagnostic, insidePlayerCode) ?? ExplainTypeMismatch(diagnostic),
             CannotConvertArgumentErrorId =>
                 (insidePlayerCode ? null : ExplainMissingOverloadForType(diagnostic, playerMembers))
+                    ?? ExplainCallPassedAsDelegate(diagnostic, model, intermediate)
                     ?? ExplainNullableToValue(diagnostic, insidePlayerCode)
                     ?? ExplainTypeMismatch(diagnostic),
             MissingMemberErrorId or MissingMemberOnTypeErrorId => ExplainMissingMember(diagnostic, insidePlayerCode),
@@ -246,7 +250,7 @@ internal sealed partial class PlayerCompiler
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
             OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers) ?? ExplainTypeParameterOperator(diagnostic),
             UnreachableArmErrorId or UnreachableCaseErrorId => intermediate && insidePlayerCode ? PlayerMessages.UnreachablePattern(diagnostic.Id == UnreachableCaseErrorId) : null,
-            WithOnNonRecordErrorId => intermediate && insidePlayerCode && QuotedNames(diagnostic) is [var type, ..] ? PlayerMessages.WithOnAClass(type) : null,
+            WithOnNonRecordErrorId => intermediate && insidePlayerCode ? ExplainWithOnNonRecord(diagnostic, model, playerMembers) : null,
             VariableInOrOrNotPatternErrorId => intermediate && insidePlayerCode ? PlayerMessages.VariableInOrOrNotPattern : null,
             _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode),
         };

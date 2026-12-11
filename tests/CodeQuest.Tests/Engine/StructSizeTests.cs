@@ -86,7 +86,7 @@ public class StructSizeTests
     public async Task Run_NestedTupleAsLocal_Rejected()
     {
         var rejected = Assert.IsType<CodeRejected>(
-            await Run($"class A {{ public static int F() {{ {NestedTuple(12)} x = default; return 1; }} }}"));
+            await Run($"class A {{ public static int F() {{ {NestedTuple(8)} x = default; return 1; }} }}"));
 
         Assert.Equal(1, rejected.Line);
         Assert.Contains("1 KB", rejected.Reason.En);
@@ -94,7 +94,7 @@ public class StructSizeTests
 
     [Fact]
     public async Task Run_OversizedGenericUsedOnlyAsTypeArgumentOfAReferenceType_Rejected() => AssertTooBig(
-        await Run($"class A {{ public static int F() {{ var list = new List<{NestedTuple(12)}>(); return list.Count; }} }}"),
+        await Run($"class A {{ public static int F() {{ var list = new List<{NestedTuple(8)}>(); return list.Count; }} }}"),
         "ValueTuple",
         1);
 
@@ -202,7 +202,7 @@ public class StructSizeTests
     // Each nested property subpattern copies the member into a hidden temporary that has no expression node.
     [Fact]
     public async Task Run_ManyNestedPropertyPatterns_Rejected() => AssertFrameTooBig(await Run(RecursiveMethodRepeating(
-        "if (o is { P: { a: { a: { a: 0 } } } }) s++; ", 800)));
+        "if (o is { P: { a: { a: { a: 0 } } } }) s++; ", 400)));
 
     [Fact]
     public async Task Run_NormalPropertyPatternsAndSwitchOnSmallStruct_Passed() => Assert.IsType<Passed>(await Run(

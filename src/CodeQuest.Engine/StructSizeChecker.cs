@@ -54,11 +54,15 @@ internal sealed class StructSizeChecker
     private CodeRejected? FirstBodyOverBudget(SemanticModel model, SyntaxNode root, int playerLineOffset, int playerLineCount)
     {
         var totals = new Dictionary<SyntaxNode, long>();
+        var frameOf = new Dictionary<SyntaxNode, SyntaxNode?>();
         foreach (var node in root.DescendantNodes())
         {
+            // A parent is always visited before its children, so each node's frame is derived from its parent's once.
+            var parent = node.Parent!;
+            var frame = IsFrame(parent) ? parent : frameOf.GetValueOrDefault(parent);
+            frameOf[node] = frame;
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line;
-            if (line < playerLineOffset || line >= playerLineOffset + playerLineCount
-                || node.Ancestors().FirstOrDefault(IsFrame) is not { } frame)
+            if (line < playerLineOffset || line >= playerLineOffset + playerLineCount || frame is null)
             {
                 continue;
             }

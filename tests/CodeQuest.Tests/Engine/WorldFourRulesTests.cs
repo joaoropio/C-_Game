@@ -400,6 +400,8 @@ public class WorldFourRulesTests
     [InlineData("struct Cell { public bool Equals(System.Object o) => true; }", "Equals")]
     [InlineData("class Cell { public new string ToString() => \"x\"; }", "ToString")]
     [InlineData("class Cell { public string ToString() => \"x\"; }", "ToString")]
+    [InlineData("struct Cell { public int G\\u0065tHashCode() => 1; }", "GetHashCode")]
+    [InlineData("class Cell { public string ToStr\\u0069ng() => \"x\"; }", "ToString")]
     public async Task Run_MemberThatHidesAnObjectMember_Rejected(string playerCode, string name)
     {
         foreach (var world in new[] { 3, 4 })
@@ -411,6 +413,21 @@ public class WorldFourRulesTests
             Assert.Equal(1, rejected.Line);
         }
     }
+
+    // The parameter type is resolved by meaning: an alias of object is still object (it used to slip through to an
+    // unexplained duplicate-method error at a column inside the injected guard).
+    [Fact]
+    public async Task Run_EqualsHidingThroughAnAliasOfObject_RejectedOnThePlayersLine()
+    {
+        var rejected = Assert.IsType<CodeRejected>(await Run("using O = System.Object;\nstruct Cell { public bool Equals(O o) => true; }", world: 4));
+
+        Assert.Equal("\"Equals\" already exists on every object: write override to replace it.", rejected.Reason.En);
+        Assert.Equal(2, rejected.Line);
+    }
+
+    [Fact]
+    public async Task Run_EqualsTakingAnotherTypeNamedObject_StillAllowed() =>
+        Assert.IsType<Passed>(await Run("class Object { }\nclass A { public bool Equals(Object o) => true; }", world: 3));
 
     [Theory]
     [InlineData("class A { public override bool Equals(object? o) => true; public override int GetHashCode() => 1; public override string ToString() => \"a\"; public bool Equals(A other) => true; public static bool Equals(A a, A b) => true; public int GetHashCode(int seed) => seed; public string ToString(string f) => f; }")]

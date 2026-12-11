@@ -17,7 +17,7 @@ internal static class PlayerMemberChecker
 {
     private const string InvalidTokenInMemberErrorId = "CS1519";
 
-    public static CodeRejected? Check(SyntaxNode root, int playerLineOffset, int playerLineCount, PlayerScopeKind scope, int world)
+    public static CodeRejected? Check(SemanticModel model, SyntaxNode root, int playerLineOffset, int playerLineCount, PlayerScopeKind scope, int world)
     {
         if (scope != PlayerScopeKind.File
             && FirstStatementOutsideAMethod(root, playerLineOffset, playerLineCount) is { } statementLine)
@@ -25,12 +25,12 @@ internal static class PlayerMemberChecker
             return new CodeRejected(PlayerMessages.StatementsBelongInMethods, statementLine);
         }
 
-        var byNode = FirstRejectedNode(root, playerLineOffset, playerLineCount, scope, world);
+        var byNode = FirstRejectedNode(model, root, playerLineOffset, playerLineCount, scope, world);
         var byName = FirstReservedIdentifier(root, playerLineOffset, playerLineCount, scope);
         return byName is not null && (byNode is null || byName.Line < byNode.Line) ? byName : byNode;
     }
 
-    private static CodeRejected? FirstRejectedNode(SyntaxNode root, int playerLineOffset, int playerLineCount, PlayerScopeKind scope, int world)
+    private static CodeRejected? FirstRejectedNode(SemanticModel model, SyntaxNode root, int playerLineOffset, int playerLineCount, PlayerScopeKind scope, int world)
     {
         foreach (var node in root.DescendantNodes())
         {
@@ -41,7 +41,7 @@ internal static class PlayerMemberChecker
             }
 
             var playerLine = line + 1 - playerLineOffset;
-            if ((scope == PlayerScopeKind.File ? FileReasonToReject(node, playerLine, world) : ReasonToReject(node, playerLine)) is { } reason)
+            if ((scope == PlayerScopeKind.File ? FileReasonToReject(model, node, playerLine, world) : ReasonToReject(node, playerLine)) is { } reason)
             {
                 return new CodeRejected(reason, playerLine);
             }
@@ -104,7 +104,7 @@ internal static class PlayerMemberChecker
     // Validation (any depth) and System (it would hide the library for the injected code) belong to the engine.
     // Generics, records, delegates and events are rejected before World 4; from World 4 on they are allowed, with
     // the extra rules for records.
-    private static LocalizedText? FileReasonToReject(SyntaxNode node, int playerLine, int world)
+    private static LocalizedText? FileReasonToReject(SemanticModel model, SyntaxNode node, int playerLine, int world)
     {
         var intermediate = PlayerWorld.IsIntermediate(world);
         return node switch
@@ -124,7 +124,7 @@ internal static class PlayerMemberChecker
                 when initializer.ArgumentList.Arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None))
                 => PlayerMessages.NotYetInThisWorld("ref, out ou in", "ref, out or in"),
             BaseTypeDeclarationSyntax type when IsReserved(type.Identifier.Text) => PlayerMessages.ReservedName(type.Identifier.Text),
-            MethodDeclarationSyntax method when HidesAnObjectMember(method) => PlayerMessages.HiddenObjectMember(method.Identifier.Text),
+            MethodDeclarationSyntax method when HidesAnObjectMember(model, method) => PlayerMessages.HiddenObjectMember(method.Identifier.ValueText),
             _ when IsAsync(node) => PlayerMessages.AsyncNotAllowed(playerLine),
             _ when IsExtern(node) => PlayerMessages.ExternNotAllowed(playerLine),
             _ when intermediate => RecordReasonToReject(node),
@@ -169,20 +169,15 @@ internal static class PlayerMemberChecker
 
     // `public new int GetHashCode()` (or without `new`) hides object.GetHashCode instead of overriding it, so the guarded
     // override the engine injects is skipped while a boxed value still dispatches to the unguarded ValueType implementation.
-    private static bool HidesAnObjectMember(MethodDeclarationSyntax method) =>
+    private static bool HidesAnObjectMember(SemanticModel model, MethodDeclarationSyntax method) =>
         method is { ExplicitInterfaceSpecifier: null, Parent: ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax }
         && !method.Modifiers.Any(SyntaxKind.OverrideKeyword)
-        && (method.Identifier.Text, method.ParameterList.Parameters.Count) is ("GetHashCode", 0) or ("ToString", 0)
-            or ("Equals", 1) && (method.Identifier.Text != "Equals" || IsObjectType(method.ParameterList.Parameters[0].Type));
+        && (method.Identifier.ValueText, method.ParameterList.Parameters.Count) is ("GetHashCode", 0) or ("ToString", 0)
+            or ("Equals", 1) && (method.Identifier.ValueText != "Equals" || IsObjectType(model, method.ParameterList.Parameters[0].Type));
 
-    private static bool IsObjectType(TypeSyntax? type) => type switch
-    {
-        NullableTypeSyntax nullable => IsObjectType(nullable.ElementType),
-        PredefinedTypeSyntax predefined => predefined.Keyword.IsKind(SyntaxKind.ObjectKeyword),
-        QualifiedNameSyntax { Right.Identifier.Text: "Object" } => true,
-        IdentifierNameSyntax { Identifier.Text: "Object" } => true,
-        _ => false,
-    };
+    // Resolved by meaning, not spelling: `object`, `System.Object`, `object?` and a `using O = System.Object;` alias are all the same type.
+    private static bool IsObjectType(SemanticModel model, TypeSyntax? type) =>
+        type is not null && model.GetTypeInfo(type).Type?.SpecialType == SpecialType.System_Object;
 
     private static bool IsReservedIdentifier(string name, PlayerScopeKind scope) =>
         name == RoslynCodeRunner.ValidationTypeName || scope == PlayerScopeKind.File && name.StartsWith("__", StringComparison.Ordinal);
