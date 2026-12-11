@@ -3881,4 +3881,505 @@ public class LevelSolutionTests
 
         Assert.Contains(new CheckOutcome(checkCase, expected, name + " must be a method"), result.Checks);
     }
+
+    private const string StrongBody = "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name).ToList();";
+
+    private const string TotalBody = "return items.Sum(item => item.Power);";
+
+    private const string CountBody = "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Count());";
+
+    private static string Alchemy(
+        string strong = StrongBody,
+        string total = TotalBody,
+        string count = CountBody,
+        string strongType = "List<string>",
+        string countType = "Dictionary<string, int>",
+        string strongParameters = "List<Ingredient> items",
+        string header = "static class Alchemy",
+        string extra = "") =>
+        header + "\n{\n    public static " + strongType + " StrongNames(" + strongParameters + ") { " + strong + " }\n\n"
+        + "    public static int TotalPower(List<Ingredient> items) { " + total + " }\n\n"
+        + "    public static " + countType + " CountByKind(List<Ingredient> items) { " + count + " }\n" + extra + "}";
+
+    private const string LoopSolution = """
+        static class Alchemy
+        {
+            public static List<string> StrongNames(List<Ingredient> items)
+            {
+                var names = new List<string>();
+                foreach (var item in items)
+                {
+                    if (item.Power >= 5)
+                    {
+                        names.Add(item.Name);
+                    }
+                }
+
+                names.Sort();
+                return names;
+            }
+
+            public static int TotalPower(List<Ingredient> items)
+            {
+                var total = 0;
+                foreach (var item in items)
+                {
+                    total += item.Power;
+                }
+
+                return total;
+            }
+
+            public static Dictionary<string, int> CountByKind(List<Ingredient> items)
+            {
+                var counts = new Dictionary<string, int>();
+                foreach (var item in items)
+                {
+                    counts[item.Kind] = counts.GetValueOrDefault(item.Kind) + 1;
+                }
+
+                return counts;
+            }
+        }
+        """;
+
+    private const string MixedList = "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }";
+
+    private const string StrongMixedCase = "Alchemy.StrongNames(" + MixedList + ")";
+
+    private const string CountMixedCase = "Alchemy.CountByKind(" + MixedList + ")";
+
+    private const string TotalMixedCase = "Alchemy.TotalPower(" + MixedList + ")";
+
+    private const string AshGoldRose = "{ \"ash\", \"gold\", \"rose\" }";
+
+    private const string HerbMetalTwoEach = "{ \"herb\": 2, \"metal\": 2 }";
+
+    [Fact]
+    public async Task Level22_Solution_RunsTheTwentySixChecksAtTheStarLimit()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(26, result.Checks.Count);
+        Assert.Equal(
+            ["static class", "List<string>", "int", "Dictionary<string, int>"],
+            result.Checks.Take(4).Select(check => check.Expected));
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+        Assert.Equal(3, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level22_LoopSolution_PassesButNeedsMoreStatementsThanTheStarLimit()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<Passed>(await Run(level, LoopSolution));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars, $"{result.StatementCount} statements");
+    }
+
+    [Fact]
+    public async Task Level22_Starter_FailsBecauseTheMethodsReturnNothingUseful()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_FilterWithStrictlyGreaterThanFive_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(">= 5", "> 5"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames({ zinc:5:metal })", "{ \"zinc\" }", "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"ash\", \"gold\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesNotSorted_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".OrderBy(name => name)", ""));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"rose\", \"ash\", \"gold\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesSortedDescending_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace("OrderBy", "OrderByDescending"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"rose\", \"gold\", \"ash\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_RepeatedNamesMadeUnique_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".OrderBy", ".Distinct().OrderBy"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome("Alchemy.StrongNames({ sage:6:herb, sage:5:herb, moss:1:herb, sage:7:metal })", "{ \"sage\", \"sage\", \"sage\" }", "{ \"sage\" }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesOfAllTheItems_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".Where(item => item.Power >= 5)", ""));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames({ moss:4:herb, iron:1:metal })", "{ }", "{ \"iron\", \"moss\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalOfTheStrongItemsOnly_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Where(item => item.Power >= 5).Sum(item => item.Power);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "22"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalThatCountsItemsInsteadOfAddingPower_IsRejected()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return items.Count;")));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalThatIgnoresTheItems_IsRejected()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return 25;")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ })", "0", "25"), result.Checks);
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ zinc:5:metal })", "5", "25"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_CountingOnlyTheStrongKinds_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.Where(item => item.Power >= 5).GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Count());");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 2, \"metal\": 1 }"), result.Checks);
+        Assert.Contains(new CheckOutcome("Alchemy.CountByKind({ moss:4:herb, iron:1:metal })", "{ \"herb\": 1, \"metal\": 1 }", "{ }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_CountingTheKindsOnce_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.Select(item => item.Kind).Distinct().ToDictionary(kind => kind, kind => 1);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 1, \"metal\": 1 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_AddingThePowerPerKindInsteadOfCountingItems_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Sum(item => item.Power));");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 13, \"metal\": 12 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_DictionaryFilledInAnotherOrder_Passes()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.GroupBy(item => item.Kind).OrderByDescending(group => group.Key).ToDictionary(group => group.Key, group => group.Count());");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level22_SortingTheInputListInPlace_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "items.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name)); " + StrongBody);
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; Alchemy.StrongNames(items); items",
+                "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }",
+                "{ ash:8:herb, gold:9:metal, iron:3:metal, rose:5:herb }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_RemovingTheWeakItemsFromTheInput_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "items.RemoveAll(item => item.Power < 5); " + TotalBody);
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; Alchemy.TotalPower(items); Alchemy.CountByKind(items); items",
+                "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }",
+                "{ rose:5:herb, ash:8:herb, gold:9:metal }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_ReturningAListKeptBetweenCalls_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            strong: "return cached ??= " + StrongBody.Replace("return ", "").TrimEnd(';') + ";",
+            extra: "\n    private static List<string>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; var names = Alchemy.StrongNames(items); names.Add(\"x\"); Alchemy.StrongNames(items)",
+                AshGoldRose,
+                "{ \"ash\", \"gold\", \"rose\", \"x\" }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_ReturningADictionaryKeptBetweenCalls_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            count: "return cached ??= " + CountBody.Replace("return ", "").TrimEnd(';') + ";",
+            extra: "\n    private static Dictionary<string, int>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; var counts = Alchemy.CountByKind(items); counts[\"herb\"] = 9; Alchemy.CountByKind(items)",
+                HerbMetalTwoEach,
+                "{ \"herb\": 9, \"metal\": 2 }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_WhereWithoutToList_IsToldTheReturnType()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            strong: "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name);",
+            strongType: "IEnumerable<string>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames returns", "List<string>", "IEnumerable<string>"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "StrongNames must return List<string>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_WhereWithoutToListInAListMethod_IsExplainedAtCompileTime()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name);");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Cannot implicitly convert type", error.Message);
+        Assert.Contains("List<string>", error.Message);
+        Assert.NotNull(error.Explanation);
+    }
+
+    [Fact]
+    public async Task Level22_DictionaryWithTheWrongValueType_IsToldTheReturnType()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            count: "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => (long)group.Count());",
+            countType: "Dictionary<string, long>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.CountByKind returns", "Dictionary<string, int>", "Dictionary<string, long>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "CountByKind must return Dictionary<string, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Sum((item, other) => item.Power);");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("2", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level22_StrongNamesWithAnotherParameter_IsToldWhatItMustTake()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strongParameters: "List<Ingredient> items, int minimum");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames returns", "List<string>", "StrongNames must take a List<Ingredient>"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "StrongNames must take a List<Ingredient>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_StrongNamesBesideAnOverloadOfAnotherShape_Passes()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(extra: "\n    public static List<string> StrongNames(string kind) { return new List<string>(); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level22_InstanceMethodInAClass_IsToldItMustBeStatic()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(header: "class Alchemy").Replace("public static int TotalPower", "public int TotalPower");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "TotalPower must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PrivateAndGenericMethods_AreToldWhatIsWrong()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy()
+            .Replace("public static int TotalPower", "static int TotalPower")
+            .Replace("CountByKind(", "CountByKind<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "TotalPower must be public"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "CountByKind must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodMissingAndAlchemyMissing_AreReported()
+    {
+        var level = Find("22-linq");
+
+        var missingMethod = Assert.IsType<ChecksFailed>(await Run(level, Alchemy().Replace("TotalPower", "Sum")));
+        var missingClass = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(header: "static class Potions")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower returns", "int", "no TotalPower"), missingMethod.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "no Alchemy"), missingClass.Checks);
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "no Alchemy"), missingClass.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_GenericAlchemy_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(header: "static class Alchemy<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "Alchemy must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PropertyNamedLikeAMethod_IsToldItMustBeAMethod()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy().Replace("public static int TotalPower(List<Ingredient> items) { " + TotalBody + " }", "public static int TotalPower => 0;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower returns", "int", "TotalPower must be a method"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return items.First().Power;")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ })", "0", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodsReturningNull_AreShownAsNull()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return null!;", count: "return null!;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "null"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "null"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PlayerDeclaringIngredient_IsACompilationError()
+    {
+        var level = Find("22-linq");
+
+        var result = await Run(level, "class Ingredient { }\n\n" + level.Solution);
+
+        Assert.IsType<CompilationFailed>(result);
+    }
+
+    [Fact]
+    public async Task Level22_LambdaThatCallsItsOwnMethod_EndsInInfiniteRecursion()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Sum(item => TotalPower(items));");
+
+        Assert.IsType<RuntimeError>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level22_LambdaLoopingForever_TimesOut()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return items.Where(item => { while (true) { } }).Select(item => item.Name).ToList();");
+
+        Assert.IsType<TimedOut>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
 }

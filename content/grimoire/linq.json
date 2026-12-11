@@ -1,0 +1,29 @@
+{
+  "id": "linq",
+  "world": 4,
+  "title": { "pt": "LINQ", "en": "LINQ" },
+  "whatItIs": {
+    "pt": "LINQ é um conjunto de métodos (using System.Linq) para perguntar coisas a uma coleção sem escrever o ciclo: Where filtra, Select transforma cada item, OrderBy ordena, Sum, Count, Max e Any resumem, GroupBy separa em grupos. Recebem lambdas e encadeiam-se: lista.Where(...).Select(...). Os que devolvem uma sequência (Where, Select, OrderBy) só trabalham quando alguém pede o resultado; para guardar numa lista, num array ou num dicionário acaba com ToList(), ToArray() ou ToDictionary(...). Nenhum altera a coleção original: devolvem sempre uma coisa nova.",
+    "en": "LINQ is a set of methods (using System.Linq) for asking questions of a collection without writing the loop: Where filters, Select transforms each item, OrderBy sorts, Sum, Count, Max and Any summarize, GroupBy splits into groups. They take lambdas and chain: list.Where(...).Select(...). Those that return a sequence (Where, Select, OrderBy) only work when someone asks for the result; to keep it in a list, an array or a dictionary finish with ToList(), ToArray() or ToDictionary(...). None of them changes the original collection: they always give back something new."
+  },
+  "syntax": {
+    "pt": "var longos = livros.Where(l => l.Paginas > 100);\nvar titulos = livros.Select(l => l.Titulo);\nvar porTitulo = livros.OrderBy(l => l.Titulo);\nint total = livros.Sum(l => l.Paginas);\nint quantos = livros.Count(l => l.Paginas > 100);\nbool algum = livros.Any(l => l.Paginas > 500);\nList<string> lista = titulos.ToList();\nvar grupos = livros.GroupBy(l => l.Genero);\n\n// grupo.Key é o Genero; grupo.Count() são os livros desse Genero",
+    "en": "var big = books.Where(b => b.Pages > 100);\nvar titles = books.Select(b => b.Title);\nvar byTitle = books.OrderBy(b => b.Title);\nint total = books.Sum(b => b.Pages);\nint howMany = books.Count(b => b.Pages > 100);\nbool any = books.Any(b => b.Pages > 500);\nList<string> list = titles.ToList();\nvar groups = books.GroupBy(b => b.Genre);\n\n// group.Key is the Genre; group.Count() is the books of that Genre"
+  },
+  "example": "class Scroll\n{\n    public string Title { get; }\n    public int Pages { get; }\n\n    public Scroll(string title, int pages)\n    {\n        Title = title;\n        Pages = pages;\n    }\n}\n\nstatic class Archive\n{\n    public static List<string> LongTitles(List<Scroll> shelf)\n    {\n        var found = shelf.Where(s => s.Pages > 100);\n        return found.Select(s => s.Title).OrderByDescending(t => t).ToList();\n    }\n\n    public static int ShortCount(List<Scroll> shelf) => shelf.Count(s => s.Pages <= 100);\n\n    public static bool HasHuge(List<Scroll> shelf) => shelf.Any(s => s.Pages > 500);\n}",
+  "commonMistakes": [
+    {
+      "pt": "Esquecer o ToList(): Where, Select e OrderBy devolvem uma sequência (IEnumerable<T>), não uma List<T>. Se o método promete uma List<string>, acaba a cadeia com .ToList().",
+      "en": "Forgetting ToList(): Where, Select and OrderBy return a sequence (IEnumerable<T>), not a List<T>. If the method promises a List<string>, end the chain with .ToList()."
+    },
+    {
+      "pt": "Trocar a ordem ou a condição: Where(x => x.Power > 5) deixa de fora o 5 (usa >=), e OrderBy depois de Select ordena o que ficou; confirma sempre com um exemplo pequeno. OrderByDescending ordena ao contrário.",
+      "en": "Mixing up the order or the condition: Where(x => x.Power > 5) leaves out the 5 (use >=), and OrderBy after Select sorts what is left; always check with a small example. OrderByDescending sorts the other way round."
+    },
+    {
+      "pt": "Contar o que não é: Sum soma valores e Count() conta itens. Para saber quantos itens há de cada tipo usa GroupBy e Count() em cada grupo, não Sum.",
+      "en": "Counting the wrong thing: Sum adds values and Count() counts items. To know how many items there are of each kind use GroupBy and Count() on each group, not Sum."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/linq/get-started/introduction-to-linq-queries"
+}
