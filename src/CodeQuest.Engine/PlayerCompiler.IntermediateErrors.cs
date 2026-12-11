@@ -155,7 +155,7 @@ internal sealed partial class PlayerCompiler
         var name = called is MemberAccessExpressionSyntax access ? access.Name.Identifier.Text : ((IdentifierNameSyntax)called).Identifier.Text;
         var delegateName = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         var sent = IsLibraryAction(type)
-            ? arguments.Select(argument => model.GetTypeInfo(argument.Expression).Type).ToList()
+            ? arguments.Select(argument => model.GetTypeInfo(argument.Expression, CompileBudget.Token).Type).ToList()
             : [];
         var sentNames = sent.All(argumentType => argumentType is { TypeKind: not TypeKind.Error }) && sent.Count > 0
             ? sent.Select(argumentType => argumentType!.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)).ToList()
@@ -172,13 +172,13 @@ internal sealed partial class PlayerCompiler
             MemberBindingExpressionSyntax { Name.Identifier.Text: "Invoke" } when invocation.Parent is ConditionalAccessExpressionSyntax conditional => conditional.Expression,
             var other => other,
         };
-        var type = model.GetTypeInfo(holder).Type;
+        var type = model.GetTypeInfo(holder, CompileBudget.Token).Type;
         if (type is { TypeKind: TypeKind.Delegate })
         {
             return (holder, type);
         }
 
-        return invocation.Expression is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax && model.GetTypeInfo(invocation.Expression).Type is { TypeKind: TypeKind.Delegate } direct
+        return invocation.Expression is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax && model.GetTypeInfo(invocation.Expression, CompileBudget.Token).Type is { TypeKind: TypeKind.Delegate } direct
             ? (invocation.Expression, direct)
             : (null, null);
     }
@@ -259,7 +259,7 @@ internal sealed partial class PlayerCompiler
             && diagnostic.Location.SourceTree == model.SyntaxTree
             && diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan)
                 .AncestorsAndSelf().OfType<WithExpressionSyntax>().FirstOrDefault() is { } with
-                ? model.GetTypeInfo(with.Expression).Type
+                ? model.GetTypeInfo(with.Expression, CompileBudget.Token).Type
                 : null;
         return receiver is INamedTypeSymbol { TypeKind: TypeKind.Class, IsGenericType: false, IsRecord: false } type
             && playerMembers.Contains(TypeKey(type.Name))
@@ -276,13 +276,13 @@ internal sealed partial class PlayerCompiler
             || diagnostic.Location.SourceTree != model.SyntaxTree
             || diagnostic.Location.SourceTree!.GetRoot().FindNode(diagnostic.Location.SourceSpan).AncestorsAndSelf().OfType<ArgumentSyntax>().FirstOrDefault()
                 is not { Expression: InvocationExpressionSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax } call, Parent: ArgumentListSyntax { Parent: { } receiver } list } argument
-            || model.GetSymbolInfo(call).Symbol is not IMethodSymbol)
+            || model.GetSymbolInfo(call, CompileBudget.Token).Symbol is not IMethodSymbol)
         {
             return null;
         }
 
         var index = list.Arguments.IndexOf(argument);
-        var info = model.GetSymbolInfo(receiver);
+        var info = model.GetSymbolInfo(receiver, CompileBudget.Token);
         var wantsADelegate = (info.Symbol is { } resolved ? [resolved] : info.CandidateSymbols).OfType<IMethodSymbol>()
             .Any(method => index < method.Parameters.Length && method.Parameters[index].Type.TypeKind == TypeKind.Delegate);
         return wantsADelegate
@@ -390,7 +390,7 @@ internal sealed partial class PlayerCompiler
         }
 
         if (access.Name.Identifier.Text == "CompareTo"
-            && model.GetTypeInfo(access.Expression).Type is ITypeParameterSymbol { HasReferenceTypeConstraint: false, HasValueTypeConstraint: false, HasConstructorConstraint: false, HasNotNullConstraint: false, HasUnmanagedTypeConstraint: false, ConstraintTypes.IsEmpty: true } typeParameter)
+            && model.GetTypeInfo(access.Expression, CompileBudget.Token).Type is ITypeParameterSymbol { HasReferenceTypeConstraint: false, HasValueTypeConstraint: false, HasConstructorConstraint: false, HasNotNullConstraint: false, HasUnmanagedTypeConstraint: false, ConstraintTypes.IsEmpty: true } typeParameter)
         {
             return PlayerMessages.TypeParameterCannotCompare(typeParameter.Name);
         }
@@ -404,7 +404,7 @@ internal sealed partial class PlayerCompiler
     private static bool IsLibraryExtensionMethod(Diagnostic diagnostic, SemanticModel model, MemberAccessExpressionSyntax access) =>
         QuotedNames(diagnostic) is [_, var signature, ..]
         && SymbolPath(signature) is [.., var owner, _]
-        && model.GetSymbolInfo(access.Expression).Symbol is not INamedTypeSymbol
+        && model.GetSymbolInfo(access.Expression, CompileBudget.Token).Symbol is not INamedTypeSymbol
         && model.LookupNamespacesAndTypes(access.Name.SpanStart, null, owner)
             .OfType<INamedTypeSymbol>()
             .Any(type => type.IsStatic && type.DeclaringSyntaxReferences.IsEmpty);

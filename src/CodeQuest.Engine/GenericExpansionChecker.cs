@@ -22,6 +22,7 @@ internal static class GenericExpansionChecker
     {
         foreach (var node in root.DescendantNodes())
         {
+            CompileBudget.ThrowIfOver();
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line;
             if (line < playerLineOffset || line >= playerLineOffset + playerLineCount)
             {
@@ -45,8 +46,8 @@ internal static class GenericExpansionChecker
             return null;
         }
 
-        var symbol = model.GetSymbolInfo(node).Symbol;
-        var info = model.GetTypeInfo(node);
+        var symbol = model.GetSymbolInfo(node, CompileBudget.Token).Symbol;
+        var info = model.GetTypeInfo(node, CompileBudget.Token);
         var tree = model.SyntaxTree;
         return ExpandingName(symbol, tree) ?? ExpandingName(info.Type, tree) ?? ExpandingName(info.ConvertedType, tree);
     }

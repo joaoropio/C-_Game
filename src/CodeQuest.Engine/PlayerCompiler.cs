@@ -71,7 +71,7 @@ internal sealed partial class PlayerCompiler
 
         // The player's own code is checked and diagnosed exactly as written, so that error
         // lines and columns are never shifted by the guards that are injected afterwards.
-        var written = CSharpSyntaxTree.ParseText(source, path: "player.cs", encoding: Encoding.UTF8);
+        var written = CSharpSyntaxTree.ParseText(source, path: "player.cs", encoding: Encoding.UTF8, cancellationToken: CompileBudget.Token);
         var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
@@ -88,7 +88,7 @@ internal sealed partial class PlayerCompiler
         }
 
         var playerMembers = PlayerMemberNames(written, markerIndex, playerLineCount);
-        var writtenDiagnostics = writtenCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        var writtenDiagnostics = writtenCompilation.GetDiagnostics(CompileBudget.Token).Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         var writtenErrors = DropFollowUpsOfEventCalledOutside(DropFollowUpsOfMissingPublic(writtenDiagnostics))
             .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel, request.World))
             .ToList();
@@ -106,7 +106,8 @@ internal sealed partial class PlayerCompiler
         var emitResult = compilation.Emit(
             assembly,
             pdb,
-            options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb),
+            cancellationToken: CompileBudget.Token);
 
         var errors = emitResult.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -155,7 +156,7 @@ internal sealed partial class PlayerCompiler
             lines[firstPlayerLine].Start,
             lines[firstPlayerLine + playerLineCount - 1].End);
         var guarded = new LoopGuardRewriter(playerSpan, writtenModel).Visit(written.GetRoot());
-        return CSharpSyntaxTree.ParseText(guarded.ToFullString(), path: "player.cs", encoding: Encoding.UTF8);
+        return CSharpSyntaxTree.ParseText(guarded.ToFullString(), path: "player.cs", encoding: Encoding.UTF8, cancellationToken: CompileBudget.Token);
     }
 
     private static CompilationError ToCompilationError(

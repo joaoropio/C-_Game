@@ -12,6 +12,10 @@ internal static class PlayerMessages
         "O feitiço é comprido demais (mais de 20 000 caracteres).",
         "The spell is too long (more than 20,000 characters).");
 
+    public static readonly LocalizedText SpellTooComplicated = new(
+        "O feitiço é demasiado complicado para ler a tempo: simplifica-o.",
+        "The spell is too complicated to read in time: simplify it.");
+
     public static LocalizedText ExtraClosingBrace(int line) => new(
         $"Tens uma \"}}\" a mais na linha {line}.",
         $"There's an extra \"}}\" on line {line}.");

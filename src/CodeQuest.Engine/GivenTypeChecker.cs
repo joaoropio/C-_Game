@@ -22,6 +22,7 @@ internal static class GivenTypeChecker
 
         foreach (var node in playerRoot.DescendantNodes())
         {
+            CompileBudget.ThrowIfOver();
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line;
             if (line >= playerLineOffset && line < playerLineOffset + playerLineCount
                 && NameOf(node) is { } name && given.Contains(name))

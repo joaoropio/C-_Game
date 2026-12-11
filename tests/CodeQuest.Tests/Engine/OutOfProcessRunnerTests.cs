@@ -62,7 +62,7 @@ public class OutOfProcessRunnerTests
     {
         var error = Assert.IsType<RuntimeError>(await Run("""
             IEnumerable<int> chain = new[] { 1 };
-            for (int i = 0; i < 100000; i++)
+            for (int i = 0; i < 20000; i++)
             {
                 chain = chain.Select(n => n + 1);
             }
@@ -80,7 +80,7 @@ public class OutOfProcessRunnerTests
         var error = Assert.IsType<RuntimeError>(await Run("""
             object a = 0;
             object b = 0;
-            for (int i = 0; i < 200000; i++)
+            for (int i = 0; i < 40000; i++)
             {
                 a = (a, 1);
                 b = (b, 1);

@@ -14,7 +14,7 @@ internal static class StatementCounter
             PlayerScopeKind.ClassBody => "class C {" + playerCode + "}",
             PlayerScopeKind.File => playerCode,
             _ => "{" + playerCode + "}",
-        }).GetRoot();
+        }, cancellationToken: CompileBudget.Token).GetRoot();
         var nodes = root.DescendantNodes().ToList();
         return nodes.OfType<StatementSyntax>().Count(statement => statement is not BlockSyntax)
             + (scope == PlayerScopeKind.MethodBody

@@ -35,7 +35,7 @@ public class CompileBoundsTests
     {
         var result = await Run("class A { int x = " + Repeat("(", 4000) + "1" + Repeat(")", 4000) + "; }");
 
-        Assert.IsType<Passed>(result);
+        AssertCompiledOrOutOfTime(result);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class CompileBoundsTests
     {
         var result = await Run("class A { " + Repeat("List<", 800) + "int" + Repeat(">", 800) + " x; }");
 
-        Assert.IsType<Passed>(result);
+        AssertCompiledOrOutOfTime(result);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class CompileBoundsTests
         var result = await Run("class A<T> { " + Repeat("(int, ", 1000) + "T" + Repeat(")", 1000) + " x; }");
 
         var rejected = Assert.IsType<CodeRejected>(result);
-        Assert.Contains("too big", rejected.Reason.En);
+        Assert.True(rejected.Reason.En.Contains("too big", StringComparison.Ordinal) || rejected.Reason.En.Contains("too complicated", StringComparison.Ordinal), rejected.Reason.En);
     }
 
     [Fact]
@@ -108,5 +108,54 @@ public class CompileBoundsTests
         var request = new RunRequest("no marker here", "class A { }", Validation, 4);
 
         await Assert.ThrowsAnyAsync<Exception>(() => _runner.RunAsync(request, Language.En, CancellationToken.None));
+    }
+
+    // These two take seconds to bind, close to the compile budget: on a loaded machine either outcome is correct.
+    private static void AssertCompiledOrOutOfTime(RunResult result)
+    {
+        if (result is not Passed)
+        {
+            AssertOutOfTime(result);
+        }
+    }
+
+    private static void AssertOutOfTime(RunResult result)
+    {
+        var rejected = Assert.IsType<CodeRejected>(result);
+        Assert.Equal("The spell is too complicated to read in time: simplify it.", rejected.Reason.En);
+        Assert.Equal("O feitiço é demasiado complicado para ler a tempo: simplifica-o.", rejected.Reason.Pt);
+        Assert.Null(rejected.Line);
+    }
+
+    // Compiling these takes minutes (about 90 s and over 150 s before the budget): the budget answers in about 5 s.
+    [Fact]
+    public Task Run_LongSelectChain_GivesUpWithAnExplanationInTime() =>
+        AssertGivesUpInTime("class A { static int F() => new[]{1}" + Repeat(".Select(a=>a)", 1500) + ".Sum(); }");
+
+    [Fact]
+    public Task Run_NestedPositionalPatterns_GiveUpWithAnExplanationInTime() =>
+        AssertGivesUpInTime("record R(object X); class A { static bool F(object o) => o is " + Repeat("R(", 300) + "_" + Repeat(")", 300) + "; }");
+
+    private async Task AssertGivesUpInTime(string code)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await Run(code);
+
+        AssertOutOfTime(result);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(9), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Run_CancelledByTheUserWhileCompiling_Throws()
+    {
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(
+            "class A { static int F() => new[]{1}" + Repeat(".Select(a=>a)", 1500) + ".Sum(); }",
+            cancellationToken: cancelled.Token));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), "the caller must be released long before the budget");
     }
 }

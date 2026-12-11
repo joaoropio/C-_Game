@@ -34,6 +34,7 @@ internal static class PlayerMemberChecker
     {
         foreach (var node in root.DescendantNodes())
         {
+            CompileBudget.ThrowIfOver();
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line;
             if (line < playerLineOffset || line >= playerLineOffset + playerLineCount)
             {
@@ -177,7 +178,7 @@ internal static class PlayerMemberChecker
 
     // Resolved by meaning, not spelling: `object`, `System.Object`, `object?` and a `using O = System.Object;` alias are all the same type.
     private static bool IsObjectType(SemanticModel model, TypeSyntax? type) =>
-        type is not null && model.GetTypeInfo(type).Type?.SpecialType == SpecialType.System_Object;
+        type is not null && model.GetTypeInfo(type, CompileBudget.Token).Type?.SpecialType == SpecialType.System_Object;
 
     private static bool IsReservedIdentifier(string name, PlayerScopeKind scope) =>
         name == RoslynCodeRunner.ValidationTypeName || scope == PlayerScopeKind.File && name.StartsWith("__", StringComparison.Ordinal);

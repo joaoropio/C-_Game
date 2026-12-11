@@ -29,6 +29,7 @@ internal sealed class StructSizeChecker
         var checker = new StructSizeChecker();
         foreach (var node in root.DescendantNodes())
         {
+            CompileBudget.ThrowIfOver();
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line;
             if (line < playerLineOffset || line >= playerLineOffset + playerLineCount)
             {
@@ -57,6 +58,7 @@ internal sealed class StructSizeChecker
         var frameOf = new Dictionary<SyntaxNode, SyntaxNode?>();
         foreach (var node in root.DescendantNodes())
         {
+            CompileBudget.ThrowIfOver();
             // A parent is always visited before its children, so each node's frame is derived from its parent's once.
             var parent = node.Parent!;
             var frame = IsFrame(parent) ? parent : frameOf.GetValueOrDefault(parent);
@@ -86,9 +88,9 @@ internal sealed class StructSizeChecker
         ITypeSymbol? type = node switch
         {
             VariableDeclaratorSyntax or SingleVariableDesignationSyntax or ForEachStatementSyntax or ParameterSyntax =>
-                model.GetDeclaredSymbol(node) switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null },
-            ExpressionSyntax expression when !NamesLocalParameterOrType(model, expression) => model.GetTypeInfo(expression).Type,
-            PatternSyntax pattern => model.GetTypeInfo(pattern).Type,
+                model.GetDeclaredSymbol(node, CompileBudget.Token) switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null },
+            ExpressionSyntax expression when !NamesLocalParameterOrType(model, expression) => model.GetTypeInfo(expression, CompileBudget.Token).Type,
+            PatternSyntax pattern => model.GetTypeInfo(pattern, CompileBudget.Token).Type,
             _ => null,
         };
         // A property subpattern (`P: ...`) copies the member's value into a hidden temporary of its own.
@@ -103,7 +105,7 @@ internal sealed class StructSizeChecker
         return BytesOf(info.ElementType) + BytesOf(info.GetEnumeratorMethod?.ReturnType);
     }
 
-    private static ITypeSymbol? MemberType(SemanticModel model, ExpressionSyntax name) => model.GetSymbolInfo(name).Symbol switch
+    private static ITypeSymbol? MemberType(SemanticModel model, ExpressionSyntax name) => model.GetSymbolInfo(name, CompileBudget.Token).Symbol switch
     {
         IPropertySymbol property => property.Type,
         IFieldSymbol field => field.Type,
@@ -117,7 +119,7 @@ internal sealed class StructSizeChecker
 
     // A bare local or parameter is already counted by its declaration, and a type name is no value at all.
     private static bool NamesLocalParameterOrType(SemanticModel model, ExpressionSyntax expression) =>
-        expression is TypeSyntax && model.GetSymbolInfo(expression).Symbol is ILocalSymbol or IParameterSymbol or ITypeSymbol or INamespaceSymbol;
+        expression is TypeSyntax && model.GetSymbolInfo(expression, CompileBudget.Token).Symbol is ILocalSymbol or IParameterSymbol or ITypeSymbol or INamespaceSymbol;
 
     private static bool IsFrame(SyntaxNode node) => node is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax
         or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax or TypeDeclarationSyntax
@@ -143,15 +145,15 @@ internal sealed class StructSizeChecker
     // call, through the type arguments it was given (explicit or inferred).
     private ITypeSymbol? FirstOversizedTypeAt(SemanticModel model, SyntaxNode node) => node switch
     {
-        BaseTypeDeclarationSyntax declaration => FirstOversized(model.GetDeclaredSymbol(declaration) as ITypeSymbol),
+        BaseTypeDeclarationSyntax declaration => FirstOversized(model.GetDeclaredSymbol(declaration, CompileBudget.Token) as ITypeSymbol),
         TypeSyntax or ExpressionSyntax => OversizedInUse(model, node),
         _ => null,
     };
 
     private ITypeSymbol? OversizedInUse(SemanticModel model, SyntaxNode node)
     {
-        var info = model.GetTypeInfo(node);
-        var method = model.GetSymbolInfo(node).Symbol as IMethodSymbol;
+        var info = model.GetTypeInfo(node, CompileBudget.Token);
+        var method = model.GetSymbolInfo(node, CompileBudget.Token).Symbol as IMethodSymbol;
         return FirstOversized(info.Type)
             ?? FirstOversized(info.ConvertedType)
             ?? method?.TypeArguments.Select(FirstOversized).FirstOrDefault(found => found is not null);
