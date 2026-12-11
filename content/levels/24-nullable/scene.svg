@@ -1,0 +1,14 @@
+<svg viewBox="0 0 540 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+<rect width="540" height="210" fill="#2a231c"/>
+<path d="M0 0H540M0 42H540M0 84H540M0 126H540M0 168H540M60 0V42M180 0V42M300 0V42M420 0V42M120 42V84M240 42V84M360 42V84M480 42V84M60 84V126M180 84V126M300 84V126M420 84V126M120 126V168M240 126V168M360 126V168M480 126V168" stroke="#352c23" stroke-width="2"/>
+<circle cx="270" cy="105" r="95" fill="#7fb7e6" fill-opacity="0.07"/>
+<path d="M60 168H480" fill="none" stroke="#5e3f24" stroke-width="10" stroke-linecap="round"/>
+<path d="M112 168V112l-12-26h44l-12 26v56zM104 140h40" fill="#7fb7e6" fill-opacity="0.35" stroke="#7fb7e6" stroke-width="3" stroke-linejoin="round"/>
+<path d="M112 80h24" fill="none" stroke="#7fb7e6" stroke-width="3" stroke-linecap="round"/>
+<path d="M396 168V112l-12-26h44l-12 26v56zM388 140h40" fill="#9bc77a" fill-opacity="0.35" stroke="#9bc77a" stroke-width="3" stroke-linejoin="round"/>
+<path d="M396 80h24" fill="none" stroke="#9bc77a" stroke-width="3" stroke-linecap="round"/>
+<path d="M254 168V112l-12-26h44l-12 26v56z" fill="none" stroke="#f4c06a" stroke-width="3" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<path d="M254 80h24" fill="none" stroke="#f4c06a" stroke-width="3" stroke-linecap="round"/>
+<path d="M258 122c0-10 14-10 14 0 0 6-7 6-7 14M265 148h.01" fill="none" stroke="#f4c06a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M60 56v14M53 63h14M476 52v12M470 58h12" stroke="#f4c06a" stroke-width="2" stroke-linecap="round"/>
+</svg>

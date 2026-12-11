@@ -4999,4 +4999,307 @@ public class LevelSolutionTests
         Assert.Contains(new CheckOutcome("typeof(Potion)", "record", kind), result.Checks);
         Assert.Contains(new CheckOutcome(TwoFireCase, "true", "Potion must be a record"), result.Checks);
     }
+
+    private const string StrengthMethod = "    public static int Strength(int? power) => power ?? 0;\n";
+
+    private const string NameLengthMethod = "    public static int NameLength(string? name) => name?.Length ?? 0;\n";
+
+    private const string OwnerMethod = "    public static string Owner(string? owner) => string.IsNullOrEmpty(owner) ? \"nobody\" : owner;\n";
+
+    private static string Vials(string strength = StrengthMethod, string nameLength = NameLengthMethod, string owner = OwnerMethod, string header = "static class Vials") =>
+        header + "\n{\n" + strength + "\n" + nameLength + "\n" + owner + "}";
+
+    private const string StrengthNullCase = "Vials.Strength(null)";
+
+    private const string NameLengthNullCase = "Vials.NameLength(null)";
+
+    private const string OwnerNullCase = "Vials.Owner(null)";
+
+    private const string OwnerEmptyCase = "Vials.Owner(\"\")";
+
+    [Fact]
+    public async Task Level24_Solution_RunsTheNineteenChecksAtTheStarLimit()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(19, result.Checks.Count);
+        Assert.Equal(
+            ["static class", "int (int?)", "int (string)", "string (string)"],
+            result.Checks.Take(4).Select(check => check.Expected));
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+        Assert.Equal(3, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level24_IfElseSolution_PassesButNeedsMoreStatementsThanTheStarLimit()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(
+            strength: "    public static int Strength(int? power)\n    {\n        if (power == null)\n        {\n            return 0;\n        }\n\n        return power.Value;\n    }\n",
+            nameLength: "    public static int NameLength(string? name)\n    {\n        if (name == null)\n        {\n            return 0;\n        }\n\n        return name.Length;\n    }\n",
+            owner: "    public static string Owner(string? owner)\n    {\n        if (owner == null || owner == \"\")\n        {\n            return \"nobody\";\n        }\n\n        return owner;\n    }\n");
+
+        var result = Assert.IsType<Passed>(await Run(level, code));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars, $"{result.StatementCount} statements");
+    }
+
+    [Fact]
+    public async Task Level24_HasValueSolution_Passes()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power.HasValue ? power.Value : 0;\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level24_Starter_FailsBecauseNothingExpectsANull()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must take an int?"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "null"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthWithAPlainInt_IsToldItMustTakeAnIntWithAQuestionMark()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int power) => power;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "Strength must take an int?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthReturningANullableInt_IsToldItMustReturnInt()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int? Strength(int? power) => power;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int? (int?)"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must return int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthTakingValueOfNull_ThrowsInvalidOperationException()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power.Value;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "throws InvalidOperationException"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "5"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthThatIgnoresNegativeNumbers_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power > 0 ? power.Value : 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength(-3)", "-3", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthWithAFixedAnswer_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(120)", "120", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthThatDoesNotExpectNull_ThrowsNullReferenceException()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string? name) => name.Length;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthWithAFixedAnswer_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string? name) => name == null ? 0 : 4;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Ice\")", "3", "4"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatReturnsItsArgument_IsToldNullAndEmptyAreNotNobody()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner!;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "null"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"Mira\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatOnlyKnowsNull_IsToldTheEmptyTextIsNobodyToo()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner ?? \"nobody\";\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "\"nobody\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatAnswersTheEmptyTextDifferently_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner == null ? \"nobody\" : owner == \"\" ? \"empty\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"empty\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatTreatsSpacesAsNobody_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => string.IsNullOrWhiteSpace(owner) ? \"nobody\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner(\" \")", "\" \"", "\"nobody\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatAlwaysSaysNobody_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => \"nobody\";\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"nobody\""), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("static int Strength(int? power) => power ?? 0;", "Strength must be public")]
+    [InlineData("private static int Strength(int? power) => power ?? 0;", "Strength must be public")]
+    [InlineData("public static int Strength<T>(int? power) => power ?? 0;", "Strength must not be generic")]
+    [InlineData("public static int Strength(int? power, int bonus) => power ?? 0;", "Strength must take an int?")]
+    [InlineData("public static int Strength(ref int? power) => 0;", "Strength must take an int?")]
+    [InlineData("public static int Strength => 3;", "Strength must be a method")]
+    public async Task Level24_StrengthWithAnotherShape_IsExplainedAndNeverBreaksTheValidation(string strength, string problem)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    " + strength + "\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", problem), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_AnExtraOverloadOfStrength_IsIgnoredWhenTheRightOneExists()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: StrengthMethod + "\n    public static int Strength(int power) => power;\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level24_NoVialsClassAtAll_IsToldWhatIsMissing()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, "static class Shelf { }"));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", "no Vials"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "no Vials"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_GenericVials_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Vials(header: "static class Vials<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", "Vials must not be generic"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("class Vials", "class")]
+    [InlineData("struct Vials", "struct")]
+    public async Task Level24_VialsThatIsNotStatic_IsToldItsKindAndTheMethodsAreInstanceOnes(string header, string kind)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(header: header).Replace("public static", "public");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", kind), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must be static"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("static int Strength(int? power) { return power; }")]
+    [InlineData("static int Strength(int? power) { int strength = power; return strength; }")]
+    [InlineData("static int Strength(int? power) { return power == null ? 0 : power; }")]
+    public async Task Level24_NullableIntUsedAsAnInt_IsToldToUseTheDoubleQuestionMarkOrValue(string method)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public " + method + "\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"power\" can be null (int?): use power ?? 0 or power.Value.", error.Explanation!.En);
+        Assert.Equal("\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level24_NullableIntPassedWhereAnIntIsNeeded_IsToldToUseTheDoubleQuestionMarkOrValue()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => Doubled(power);\n\n    private static int Doubled(int amount) => amount * 2;\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"power\" can be null (int?): use power ?? 0 or power.Value.", error.Explanation!.En);
+    }
 }

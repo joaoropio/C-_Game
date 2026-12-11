@@ -1,0 +1,29 @@
+{
+  "id": "nullable",
+  "world": 4,
+  "title": { "pt": "Nullable: valores que podem faltar", "en": "Nullable: values that may be missing" },
+  "whatItIs": {
+    "pt": "null quer dizer \"nada\": uma variável sem valor, uma resposta que pode não existir. Um int nunca é null, mas int? (um Nullable<int>) é \"um int ou nada\", com .HasValue (há valor?) e .Value (o valor, que lança InvalidOperationException se for null). Um string pode ser null sem mudar de tipo: o ? em string? é só um aviso para o compilador, em execução string e string? são a mesma coisa, e usar um membro de um string null (texto.Length) lança NullReferenceException. Três operadores tratam do null: ?? (\"se for null, usa isto\"), ?. (\"só entra se não for null\", senão o resultado é null) e is null (a pergunta direta). Para usar um int? onde se pede um int tens de decidir o que fazer quando falta: com ?? 0, ou com .Value depois de teres visto que há valor. Mais sobre null: https://learn.microsoft.com/dotnet/csharp/fundamentals/null-safety/",
+    "en": "null means \"nothing\": a variable without a value, an answer that may not exist. An int is never null, but int? (a Nullable<int>) is \"an int or nothing\", with .HasValue (is there a value?) and .Value (the value, which throws InvalidOperationException when it is null). A string can be null without changing type: the ? in string? is only a warning for the compiler, at run time string and string? are the same thing, and using a member of a null string (text.Length) throws NullReferenceException. Three operators deal with null: ?? (\"if it is null, use this\"), ?. (\"only go in if it is not null\", otherwise the result is null) and is null (the direct question). To use an int? where an int is asked for you have to decide what to do when it is missing: with ?? 0, or with .Value after you have checked there is a value. More about null: https://learn.microsoft.com/dotnet/csharp/fundamentals/null-safety/"
+  },
+  "syntax": {
+    "pt": "int? litros = null;           // um int ou nada\nlitros = 5;\n\nlitros.HasValue               // true\nlitros.Value                  // 5 (lança se for null)\nint certo = litros ?? 0;      // 0 quando for null\n\nstring? texto = null;\nint? tamanho = texto?.Length; // null (não rebenta)\nint total = texto?.Length ?? 0;\n\nif (texto is null) { }        // a pergunta direta",
+    "en": "int? litres = null;           // an int or nothing\nlitres = 5;\n\nlitres.HasValue               // true\nlitres.Value                  // 5 (throws when null)\nint safe = litres ?? 0;       // 0 when null\n\nstring? text = null;\nint? size = text?.Length;     // null (does not blow up)\nint total = text?.Length ?? 0;\n\nif (text is null) { }         // the direct question"
+  },
+  "example": "static class Lantern\n{\n    public static bool IsLit(int? litres) => litres.HasValue && litres.Value > 0;\n\n    public static int Refill(int? litres, int amount) => (litres ?? 10) + amount;\n\n    public static string Label(string? text) => text ?? \"no label\";\n\n    public static string? Shout(string? text) => text?.ToUpper();\n\n    public static string Greeting(string? hero) => hero is null ? \"hello, stranger\" : \"hello, \" + hero;\n}",
+  "commonMistakes": [
+    {
+      "pt": "Usar um int? onde se pede um int (int dias = idade;): o compilador recusa, porque pode ser null. Escolhe o que fazer quando falta, idade ?? 0, ou usa idade.Value só depois de saberes que há valor (idade.Value com null lança InvalidOperationException).",
+      "en": "Using an int? where an int is asked for (int days = age;): the compiler refuses, because it may be null. Choose what to do when it is missing, age ?? 0, or use age.Value only after you know there is a value (age.Value with null throws InvalidOperationException)."
+    },
+    {
+      "pt": "Usar um string que pode ser null sem perguntar (texto.Length com texto a null lança NullReferenceException). Escreve texto?.Length ?? 0, ou testa primeiro com texto is null.",
+      "en": "Using a string that may be null without asking (text.Length with text set to null throws NullReferenceException). Write text?.Length ?? 0, or test first with text is null."
+    },
+    {
+      "pt": "Esquecer que o texto vazio (\"\") não é null: texto ?? \"nenhum\" deixa passar o \"\". Para tratar os dois da mesma maneira usa string.IsNullOrEmpty(texto).",
+      "en": "Forgetting that the empty text (\"\") is not null: text ?? \"none\" lets the \"\" through. To treat both the same way use string.IsNullOrEmpty(text)."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/fundamentals/null-safety/"
+}
