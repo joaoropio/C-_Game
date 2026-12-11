@@ -45,11 +45,11 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null)
         limit.CancelAfter(WallClockLimit);
         try
         {
-            var errorText = ReadErrorTextAsync(worker.StandardError);
+            var errorText = OnItsOwnThread(() => ReadErrorText(worker.StandardError));
             var reply = new MemoryStream();
-            var reading = ReadCappedAsync(worker.StandardOutput.BaseStream, reply, limit.Token);
-            var sent = await SendAsync(worker, request, limit.Token);
-            if (await reading)
+            var reading = OnItsOwnThread(() => ReadCapped(worker.StandardOutput.BaseStream, reply));
+            var sent = await OnItsOwnThread(() => Send(worker, request)).WaitAsync(limit.Token);
+            if (await reading.WaitAsync(limit.Token))
             {
                 return new RuntimeError(PlayerMessages.ResultTooBig, "The runner's reply went over the size limit.", null);
             }
@@ -59,7 +59,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null)
             if (!sent || bytes is not [WorkerProtocol.Started, ..])
             {
                 throw new InvalidOperationException(
-                    $"The runner process failed before running the spell (exit code {worker.ExitCode}): {await errorText}");
+                    $"The runner process failed before running the spell (exit code {worker.ExitCode}): {await errorText.WaitAsync(limit.Token)}");
             }
 
             return ToResult(WorkerProtocol.ReadReply(bytes.AsSpan(1).ToArray()));
@@ -74,15 +74,18 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null)
         }
     }
 
+    // The pipes of a redirected process are synchronous handles on Windows: an async read would hold a thread-pool
+    // thread for the whole run, and enough busy runs would starve the pool (a correct run would then time out).
+    // So each blocking pipe operation gets a thread of its own, which killing the process ends.
+    private static Task<T> OnItsOwnThread<T>(Func<T> work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
     // A worker that died before reading everything closes the pipe; its exit code and stderr explain why.
-    private static async Task<bool> SendAsync(Process worker, WorkerRequest request, CancellationToken token)
+    private static bool Send(Process worker, WorkerRequest request)
     {
         try
         {
-            using var message = new MemoryStream();
-            WorkerProtocol.WriteRequest(message, request);
-            await worker.StandardInput.BaseStream.WriteAsync(message.GetBuffer().AsMemory(0, (int)message.Length), token);
-            await worker.StandardInput.BaseStream.FlushAsync(token);
+            WorkerProtocol.WriteRequest(worker.StandardInput.BaseStream, request);
             worker.StandardInput.Close();
             return true;
         }
@@ -93,11 +96,11 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null)
     }
 
     // True when the runner sent more than the cap: the rest is not read, so a reply cannot eat the server's memory.
-    private static async Task<bool> ReadCappedAsync(Stream source, MemoryStream target, CancellationToken token)
+    private static bool ReadCapped(Stream source, MemoryStream target)
     {
         var buffer = new byte[81920];
         int read;
-        while ((read = await source.ReadAsync(buffer, token)) > 0)
+        while ((read = source.Read(buffer)) > 0)
         {
             if (target.Length + read > MaxReplyBytes)
             {
@@ -111,12 +114,12 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null)
     }
 
     // Drains stderr to the end (a full pipe would block the runner) but keeps only the start of it.
-    private static async Task<string> ReadErrorTextAsync(StreamReader stderr)
+    private static string ReadErrorText(StreamReader stderr)
     {
         var kept = new StringBuilder();
         var buffer = new char[1024];
         int read;
-        while ((read = await stderr.ReadAsync(buffer)) > 0)
+        while ((read = stderr.Read(buffer)) > 0)
         {
             kept.Append(buffer, 0, Math.Min(read, Math.Max(0, MaxErrorTextChars - kept.Length)));
         }

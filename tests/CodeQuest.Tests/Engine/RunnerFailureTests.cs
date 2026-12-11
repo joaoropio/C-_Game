@@ -5,6 +5,14 @@ using CodeQuest.Engine;
 namespace CodeQuest.Tests.Engine;
 
 // A runner that cannot work (not a blown stack) must be loud, and a reply must never be able to eat the server's memory.
+// Alone in its run: one test here saturates every core with busy runner processes, which would make other tests time out.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SaturatingRunsCollection
+{
+    public const string Name = "Saturating runs";
+}
+
+[Collection(SaturatingRunsCollection.Name)]
 public sealed class RunnerFailureTests : IDisposable
 {
     private const string Template = """
@@ -73,6 +81,35 @@ public sealed class RunnerFailureTests : IDisposable
         var failed = Assert.IsType<ChecksFailed>(await Run(new RoslynCodeRunner(), "return new string('a', 20_000_000);"));
 
         Assert.InRange(Assert.Single(failed.Checks).Actual.Length, 1, 10_100);
+    }
+
+    [Fact]
+    public async Task Run_NullActualValue_IsAFailedCheckNotAnEngineFault()
+    {
+        var request = new RunRequest(
+            "// {{PLAYER_CODE}}",
+            "class Thing { public override string ToString() => null!; }",
+            "public static class Validation { public static System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run() { yield return (\"t\", \"ok\", new Thing().ToString()); } }",
+            3);
+
+        Assert.IsType<ChecksFailed>(await new RoslynCodeRunner().RunAsync(request, Language.En, CancellationToken.None));
+    }
+
+    // Every run reads two redirected pipes; on Windows those reads hold a thread each for the whole run, so busy runs
+    // (3 s each) must not starve the thread pool and make a correct run look timed out.
+    [Fact]
+    public async Task Run_ManyBusyRunsAtOnce_DoNotMakeACorrectRunTimeOut()
+    {
+        const string Endless = "var r = Enumerable.Repeat(1, int.MaxValue); return r.Concat(r).Concat(r).Concat(r).Concat(r).Concat(r).Max().ToString();";
+        var busy = Enumerable.Range(0, Environment.ProcessorCount * 4)
+            .Select(_ => Run(new RoslynCodeRunner(), Endless))
+            .ToList();
+        await Task.Delay(500);
+
+        var correct = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Run(new RoslynCodeRunner(), "return \"ok\";")));
+
+        Assert.All(correct, result => Assert.IsType<Passed>(result));
+        Assert.All(await Task.WhenAll(busy), result => Assert.IsType<TimedOut>(result));
     }
 
     [Fact]

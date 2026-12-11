@@ -56,7 +56,7 @@ internal static class PlayerExecutor
     // A huge value (a string of millions of characters) must not become a huge reply; one equal to the expected
     // value is left alone, so a check never changes from passing to failing.
     private static string Shortened(string actual, string expected) =>
-        actual.Length > MaxShownLength && actual != expected ? actual[..MaxShownLength] + "…" : actual;
+        actual is { Length: > MaxShownLength } && actual != expected ? actual[..MaxShownLength] + "…" : actual;
 
     private static int TripKind(MethodInfo run) => (int)run.DeclaringType!.Assembly
         .GetType(LoopGuardRewriter.GuardTypeName)!
