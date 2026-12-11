@@ -5018,15 +5018,15 @@ public class LevelSolutionTests
     private const string OwnerEmptyCase = "Vials.Owner(\"\")";
 
     [Fact]
-    public async Task Level24_Solution_RunsTheNineteenChecksAtTheStarLimit()
+    public async Task Level24_Solution_RunsTheTwentyTwoChecksAtTheStarLimit()
     {
         var level = Find("24-nullable");
 
         var result = Assert.IsType<Passed>(await Run(level, level.Solution));
 
-        Assert.Equal(19, result.Checks.Count);
+        Assert.Equal(22, result.Checks.Count);
         Assert.Equal(
-            ["static class", "int (int?)", "int (string)", "string (string)"],
+            ["static class", "int (int?)", "int (string?)", "string (string?)"],
             result.Checks.Take(4).Select(check => check.Expected));
         Assert.Equal(3, level.MaxStatementsForThreeStars);
         Assert.Equal(3, result.StatementCount);
@@ -5064,9 +5064,10 @@ public class LevelSolutionTests
 
         Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int (int)"), result.Checks);
         Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must take an int?"), result.Checks);
-        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "throws NullReferenceException"), result.Checks);
-        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "null"), result.Checks);
-        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength signature", "int (string?)", "int (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "NameLength must take a string?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner signature", "string (string?)", "string (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "Owner must take a string?"), result.Checks);
     }
 
     [Fact]
@@ -5301,5 +5302,43 @@ public class LevelSolutionTests
         var error = Assert.Single(result.Errors);
         Assert.NotNull(error.Line);
         Assert.Equal("\"power\" can be null (int?): use power ?? 0 or power.Value.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthWithoutTheQuestionMark_IsToldItMustTakeAStringWithOne()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string name) => name?.Length ?? 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength signature", "int (string?)", "int (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "NameLength must take a string?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"Mira\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerWithoutTheQuestionMark_IsToldItMustTakeAStringWithOne()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string owner) => string.IsNullOrEmpty(owner) ? \"nobody\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner signature", "string (string?)", "string (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "Owner must take a string?"), result.Checks);
+        Assert.DoesNotContain(result.Checks, check => check.Case.StartsWith("Vials.NameLength") && !check.Passed);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthThatAnswersByCallOrder_IsRejectedByTheRepeatedInput()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    static int count;\n\n    public static int NameLength(string? name) => new[] { 0, 0, 4, 3, 9 }[count++];\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "throws IndexOutOfRangeException"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "0"), result.Checks);
     }
 }

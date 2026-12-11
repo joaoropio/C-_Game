@@ -8,8 +8,8 @@ public static class Validation
         // what they do with null.
         yield return ("typeof(Vials)", "static class", Safe(VialsKind));
         yield return ("Vials.Strength signature", "int (int?)", Safe(() => Signature(Strength, typeof(int?), "an int?")));
-        yield return ("Vials.NameLength signature", "int (string)", Safe(() => Signature(NameLength, typeof(string), "a string")));
-        yield return ("Vials.Owner signature", "string (string)", Safe(() => Signature(Owner, typeof(string), "a string")));
+        yield return ("Vials.NameLength signature", "int (string?)", Safe(() => Signature(NameLength, typeof(string), "a string?")));
+        yield return ("Vials.Owner signature", "string (string?)", Safe(() => Signature(Owner, typeof(string), "a string?")));
 
         yield return StrengthCheck("Vials.Strength(null)", "0", null);
         yield return StrengthCheck("Vials.Strength(5)", "5", 5);
@@ -28,6 +28,11 @@ public static class Validation
         yield return OwnerCheck("Vials.Owner(\"Mira\")", "\"Mira\"", "Mira");
         yield return OwnerCheck("Vials.Owner(\"Ox\")", "\"Ox\"", "Ox");
         yield return OwnerCheck("Vials.Owner(\" \")", "\" \"", " ");
+
+        // The same inputs again, apart from their first rows, so that answers learned by call order or kept in static state fail.
+        yield return StrengthCheck("Vials.Strength(5)", "5", 5);
+        yield return NameLengthCheck("Vials.NameLength(\"Fire\")", "4", "Fire");
+        yield return OwnerCheck("Vials.Owner(\"Mira\")", "\"Mira\"", "Mira");
     }
 
     private const string Strength = "Strength";
@@ -69,10 +74,10 @@ public static class Validation
         (checkCase, expected, Play(() => Call(Strength, typeof(int?), "an int?", typeof(int), argument)));
 
     private static (string Case, string Expected, string Actual) NameLengthCheck(string checkCase, string expected, string? argument) =>
-        (checkCase, expected, Play(() => Call(NameLength, typeof(string), "a string", typeof(int), argument)));
+        (checkCase, expected, Play(() => Call(NameLength, typeof(string), "a string?", typeof(int), argument)));
 
     private static (string Case, string Expected, string Actual) OwnerCheck(string checkCase, string expected, string? argument) =>
-        (checkCase, expected, Play(() => Call(Owner, typeof(string), "a string", typeof(string), argument)));
+        (checkCase, expected, Play(() => Call(Owner, typeof(string), "a string?", typeof(string), argument)));
 
     // Calls the player's method with one argument (null is a value like any other here) and shows what it returned.
     private static string Call(string name, global::System.Type parameter, string parameterText, global::System.Type returnType, object? argument)
@@ -130,16 +135,23 @@ public static class Validation
         return (found, found.IsGenericMethodDefinition ? name + " must not be generic"
             : !found.IsPublic ? name + " must be public"
             : !found.IsStatic ? name + " must be static"
+            : LacksQuestionMark(found.GetParameters()[0]) ? name + " must take " + parameterText
             : null);
     }
 
     private static bool HasOtherMember(global::System.Type vials, string name) =>
         vials.GetField(name, Members) is not null || vials.GetProperty(name, Members) is not null;
 
+    // A string parameter written without the `?`: the compiler records the annotation in the assembly, and
+    // NullabilityInfoContext reads it back (a `string?` and a `string` are the same type at run time).
+    private static bool LacksQuestionMark(global::System.Reflection.ParameterInfo parameter) =>
+        parameter.ParameterType == typeof(string)
+        && new global::System.Reflection.NullabilityInfoContext().Create(parameter).WriteState != global::System.Reflection.NullabilityState.Nullable;
+
     private static string Signature(string name, global::System.Type parameter, string parameterText)
     {
         var (method, problem) = Find(name, parameter, parameterText);
-        return problem is null ? Describe(method!)
+        return problem is null || (method is not null && problem == name + " must take " + parameterText) ? Describe(method!)
             : method is null && OnlyMethodNamed(name) is { IsGenericMethodDefinition: false } only ? Describe(only)
             : problem;
     }
@@ -171,7 +183,7 @@ public static class Validation
         var names = new global::System.Collections.Generic.List<string>();
         foreach (var parameter in method.GetParameters())
         {
-            names.Add(TypeName(parameter.ParameterType));
+            names.Add(parameter.ParameterType == typeof(string) && !LacksQuestionMark(parameter) ? "string?" : TypeName(parameter.ParameterType));
         }
 
         return TypeName(method.ReturnType) + " (" + string.Join(", ", names) + ")";
