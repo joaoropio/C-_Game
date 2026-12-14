@@ -156,15 +156,39 @@ public static class Validation
         return candidates.Count switch
         {
             0 => (null, "no Larger"),
-            1 => (candidates[0], null),
+            1 => (candidates[0], LargerShapeProblem(candidates[0])),
             _ => (null, "two Larger methods: keep only one"),
         };
+    }
+
+    // A generic Larger that is not Larger<T>(T a, T b); null when the shape is right (or when Larger is not generic at all).
+    private static string? LargerShapeProblem(global::System.Reflection.MethodInfo larger)
+    {
+        if (!larger.IsGenericMethodDefinition)
+        {
+            return null;
+        }
+
+        if (larger.GetGenericArguments().Length != 1)
+        {
+            return "Larger must have exactly one type parameter";
+        }
+
+        foreach (var parameter in larger.GetParameters())
+        {
+            if (!parameter.ParameterType.IsGenericParameter)
+            {
+                return "Larger must take (T a, T b)";
+            }
+        }
+
+        return null;
     }
 
     private static string LargerConstraint()
     {
         var (larger, problem) = FindLarger();
-        if (larger is null)
+        if (larger is null || problem is not null)
         {
             return problem!;
         }
@@ -346,6 +370,7 @@ public static class Validation
         return accepting.Count switch
         {
             0 => $"no Put({TypeName(element)})",
+            1 when accepting[0].ReturnType != typeof(void) => "Put must return void",
             1 => Invoke(accepting[0], flask, argument),
             _ => $"two Put({TypeName(element)}) methods: keep only one",
         };
@@ -355,7 +380,7 @@ public static class Validation
     {
         var (method, problem) = FindLarger();
         string actual;
-        if (method is null)
+        if (method is null || problem is not null)
         {
             actual = problem!;
         }

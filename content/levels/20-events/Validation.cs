@@ -286,6 +286,10 @@ public static class Validation
         {
             return describe();
         }
+        catch (global::System.Reflection.AmbiguousMatchException)
+        {
+            return "Rang is declared twice (new)";
+        }
         catch (global::System.Exception failure) when (IsReflectionFailure(failure))
         {
             return $"cannot use Bell: {failure.GetType().Name}";
@@ -302,6 +306,10 @@ public static class Validation
         catch (ShapeException problem)
         {
             return problem.Message;
+        }
+        catch (global::System.Reflection.AmbiguousMatchException)
+        {
+            return "Rang is declared twice (new)";
         }
         catch (global::System.Exception failure) when (IsReflectionFailure(failure))
         {

@@ -12,7 +12,7 @@
   "map.stars": { "pt": "{0} de {1} estrelas", "en": "{0} of {1} stars" },
   "map.currentRoom": { "pt": "Sala atual", "en": "Current room" },
   "map.lockedRoom": { "pt": "Trancada", "en": "Locked" },
-  "map.nextWorldSoon": { "pt": "Mundo 5 · Async, ficheiros e padrões — em breve", "en": "World 5 · Async, files and patterns — coming soon" },
+  "map.nextWorldSoon": { "pt": "Mundo 5 · Async, ficheiros e padrões de design — em breve", "en": "World 5 · Async, files and design patterns — coming soon" },
   "level.run": { "pt": "Lançar feitiço", "en": "Cast spell" },
   "level.running": { "pt": "A lançar…", "en": "Casting…" },
   "level.hint": { "pt": "Pista", "en": "Hint" },

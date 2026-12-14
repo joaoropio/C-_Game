@@ -112,7 +112,7 @@ public static class Validation
         var names = new global::System.Collections.Generic.List<string>();
         foreach (var parameter in invoke.GetParameters())
         {
-            names.Add(TypeName(parameter.ParameterType));
+            names.Add(ParameterText(parameter));
         }
 
         return $"{TypeName(invoke.ReturnType)} ({string.Join(", ", names)})";
@@ -130,7 +130,7 @@ public static class Validation
         var names = new global::System.Collections.Generic.List<string>();
         foreach (var parameter in method.GetParameters())
         {
-            names.Add(TypeName(parameter.ParameterType));
+            names.Add(ParameterText(parameter));
         }
 
         return string.Join(", ", names);
@@ -296,6 +296,12 @@ public static class Validation
             return ($"throws {failure.InnerException!.GetType().Name}", false);
         }
     }
+
+    // `in int` and `out int` are the same by-reference type as `ref int` to reflection; the modifiers say which one it is.
+    private static string ParameterText(global::System.Reflection.ParameterInfo parameter) =>
+        parameter.ParameterType.IsByRef && parameter.IsOut ? "out " + TypeName(parameter.ParameterType.GetElementType()!)
+        : parameter.ParameterType.IsByRef && parameter.IsIn ? "in " + TypeName(parameter.ParameterType.GetElementType()!)
+        : TypeName(parameter.ParameterType);
 
     private static string TypeName(global::System.Type type) =>
         type.IsByRef ? "ref " + TypeName(type.GetElementType()!)

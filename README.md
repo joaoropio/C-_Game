@@ -37,7 +37,7 @@ Para correr só um projeto: `dotnet test tests/CodeQuest.Tests` ou `dotnet test 
 | `src/CodeQuest.Engine` | Compila o código do jogador com Roslyn (a execução vai para o processo do `CodeQuest.Runner`, num `AssemblyLoadContext` colecionável). Verifica APIs proibidas, injeta o limite de ciclos e explica erros a iniciantes. Implementa `ICodeRunner`. | Core |
 | `src/CodeQuest.Runner` | Processo de consola que executa o código já compilado do jogador (stdin: assembly; stdout: resultado em JSON). | Core, Engine |
 | `src/CodeQuest.Web` | Blazor Web App (Interactive Server): páginas, componentes, interop com o Monaco (`CodeEditor.razor.js`) e leitura do progresso no `localStorage`. | Core, Engine |
-| `tests/CodeQuest.Tests` | Testes xUnit e bUnit. | Core, Engine, Web |
+| `tests/CodeQuest.Tests` | Testes xUnit e bUnit. | Core, Engine, Runner, Web |
 | `tests/CodeQuest.E2ETests` | Testes Playwright. | Web |
 
 As dependências apontam para dentro: o Core não conhece Blazor nem Roslyn.
@@ -97,7 +97,7 @@ No Mundo 4 (`"world": 4` no `level.json`) o motor deixa de rejeitar genéricos, 
 8. `content/grimoire/<id>.json`: a página do Grimório (`id`, `world`, `title`, `whatItIs`, `syntax` (os três com `pt` e `en`), `example`, `commonMistakes` com 2 ou 3 entradas, `learnUrl` para o Microsoft Learn). O `example` tem de compilar e não pode reutilizar os identificadores do nível. Se o nível usar uma página que já existe, não é preciso criar outra.
 9. Corre `dotnet test`. Os testes descobrem o novo nível sozinhos e verificam que a solução passa, que o inicial não passa, que a solução cabe no limite de estrelas, que a vinheta é segura, que há PT e EN em todos os textos, 2 dicas, um único marcador e uma página do Grimório válida.
 
-Regras do código do jogador: só são permitidos os namespaces `System`, `System.Collections.Generic`, `System.Linq` e `System.Text` (mais os tipos do próprio nível), já importados: o jogador nunca escreve `using`. Dentro de `System` ficam proibidos, entre outros, `Environment`, `AppDomain`, `GC`, `Activator`, `Type`, `Delegate`, a leitura da consola e `dynamic`. Um nível que precise de mais namespaces tem de alargar essa lista em `ForbiddenApiChecker`.
+Regras do código do jogador: só são permitidos os namespaces `System`, `System.Collections.Generic`, `System.Linq` e `System.Text` (mais os tipos do próprio nível), já importados: o jogador nunca escreve `using`. Dentro de `System` ficam proibidos, entre outros, `Environment`, `AppDomain`, `GC`, `Activator`, `Type`, `Delegate`, `Lazy<T>`, a leitura da consola e `dynamic`. O nome `Validation` está reservado (declarado ou mencionado), tal como os tipos de topo que a `Validation` de um nível declara para o jogador usar (`GivenTypeChecker`): esses não levam guardas do motor, por isso não podem ter campos `object` nem campos mutáveis que se referenciem a si próprios. Um nível que precise de mais namespaces tem de alargar essa lista em `ForbiddenApiChecker`.
 
 ## Segurança
 

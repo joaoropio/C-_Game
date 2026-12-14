@@ -4,8 +4,8 @@ public static class Validation
     {
         // The player's class is found by name and used by reflection, so that a Vials that is not static, a method with another
         // signature (Strength(int) instead of Strength(int?)) or a missing method show up as explained checks and not as
-        // compiler errors about the Validation. A `string?` is a plain string at run time, so the string methods are judged by
-        // what they do with null.
+        // compiler errors about the Validation. A `string?` is a plain string at run time, so a missing `?` is read back from the
+        // nullable annotation the compiler records (NullabilityInfoContext), and the methods are also judged by what they do with null.
         yield return ("typeof(Vials)", "static class", Safe(VialsKind));
         yield return ("Vials.Strength signature", "int (int?)", Safe(() => Signature(Strength, typeof(int?), "an int?")));
         yield return ("Vials.NameLength signature", "int (string?)", Safe(() => Signature(NameLength, typeof(string), "a string?")));

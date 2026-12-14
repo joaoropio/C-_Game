@@ -243,7 +243,8 @@ internal sealed partial class PlayerCompiler
                 ?? ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
             WrongDelegateParameterCountErrorId => ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode)
                 ?? ExplainDelegateCallArguments(diagnostic, model, intermediate),
-            MissingArgumentErrorId => ExplainMissingArgumentsOfCall(diagnostic, model),
+            MissingArgumentErrorId => ExplainDelegateCallArguments(diagnostic, model, intermediate)
+                ?? ExplainMissingArgumentsOfCall(diagnostic, model),
             DuplicateMethodErrorId => ExplainDuplicateMethod(diagnostic),
             DuplicateDefinitionErrorId => ExplainDuplicateDefinition(diagnostic),
             InstanceMemberInStaticClassErrorId => ExplainMissingStaticAtDeclaration(diagnostic, declaredInPlayerType),

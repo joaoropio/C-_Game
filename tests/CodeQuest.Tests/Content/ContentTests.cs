@@ -126,8 +126,8 @@ public class ContentTests
     }
 
     [Theory]
-    [InlineData(Language.Pt, "Mundo 4 · Quarto andar", "A Torre do Alquimista", "Mundo 5 · Async, ficheiros e padrões — em breve")]
-    [InlineData(Language.En, "World 4 · Fourth floor", "The Alchemist's Tower", "World 5 · Async, files and patterns — coming soon")]
+    [InlineData(Language.Pt, "Mundo 4 · Quarto andar", "A Torre do Alquimista", "Mundo 5 · Async, ficheiros e padrões de design — em breve")]
+    [InlineData(Language.En, "World 4 · Fourth floor", "The Alchemist's Tower", "World 5 · Async, files and design patterns — coming soon")]
     public void FourthFloorTexts_AreThePlannedOnes(Language language, string floor, string world, string teaser)
     {
         Assert.Equal(floor, Ui.Get("map.floor.4", language));

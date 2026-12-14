@@ -21,7 +21,7 @@
       "en": "Forgetting to call the delegate: inside Apply, return op; returns the delegate itself and not an int. Call it like a method: return op(value);."
     },
     {
-      "pt": "Passar um método com outra forma: se o delegate recebe um int e devolve um int, um método que recebe um string ou devolve void não cabe. Os parâmetros e o tipo de retorno têm de coincidir.",
+      "pt": "Passar um método com outra forma: se o delegate recebe um int e devolve um int, um método que recebe uma string ou devolve void não cabe. Os parâmetros e o tipo de retorno têm de coincidir.",
       "en": "Passing a method with a different shape: if the delegate takes an int and returns an int, a method that takes a string or returns void does not fit. The parameters and the return type must match."
     }
   ],

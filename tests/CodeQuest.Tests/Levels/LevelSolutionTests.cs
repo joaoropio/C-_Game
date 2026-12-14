@@ -2374,6 +2374,29 @@ public class LevelSolutionTests
     }
 
     [Fact]
+    public async Task Level18_PutThatReturnsAValue_IsToldItMustReturnVoid()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("public void Put(T value)", "public bool Put(T value)").Replace("IsEmpty = false;\n    }", "IsEmpty = false;\n        return true;\n    }"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Put must return void"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("public static T Larger<T>(T a, string b) where T : IComparable<T> { return a; }", "Larger must take (T a, T b)")]
+    [InlineData("public static T Larger<T, U>(T a, T b) where T : IComparable<T> { return a; }", "Larger must have exactly one type parameter")]
+    public async Task Level18_LargerWithTheWrongShape_IsExplainedNotCrashed(string larger, string explained)
+    {
+        var level = Find("18-generics");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(larger: larger)));
+
+        Assert.Contains(new CheckOutcome("Shelf.Larger(3, 7)", "7", explained), result.Checks);
+    }
+
+    [Fact]
     public async Task Level18_PutOverloadedWithObject_Passes()
     {
         var level = Find("18-generics");
@@ -3192,6 +3215,17 @@ public class LevelSolutionTests
         Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, ref int"), result.Checks);
     }
 
+    [Fact]
+    public async Task Level19_ApplyTwiceWithAnInParameter_ShowsTheInInTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Brew brew, in int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, in int"), result.Checks);
+    }
+
     private static string Charms(
         string multiplier = "return x => x * factor;",
         string above = "return x => x > limit;",
@@ -3740,8 +3774,8 @@ public class LevelSolutionTests
 
         var result = Assert.IsType<ChecksFailed>(await Run(level, code));
 
-        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "cannot use Bell: AmbiguousMatchException"), result.Checks);
-        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "cannot use Bell: AmbiguousMatchException"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "Rang is declared twice (new)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang is declared twice (new)"), result.Checks);
     }
 
     [Fact]

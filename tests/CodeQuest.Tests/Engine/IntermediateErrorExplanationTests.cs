@@ -248,6 +248,15 @@ public class IntermediateErrorExplanationTests
             "\"f\" é um Func<int, int>: leva 1 valor.");
 
     [Fact]
+    public void FuncCalledWithNoValues_NamesTheVariableNotTheType()
+    {
+        var error = Explained("class U { static int Run(Func<int, int> f) => f(); }");
+
+        Assert.Contains("\"f\"", error.Explanation!.En);
+        Assert.DoesNotContain("\"Func\"", error.Explanation.En);
+    }
+
+    [Fact]
     public void DelegateFieldOfAnotherObjectCalledWithTooManyValues_Explained() =>
         AssertExplained(
             Explained("class Box { public Action? Done; }\nclass U { static void M(Box box) { box.Done?.Invoke(1); } }"),
