@@ -337,7 +337,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     // A member the player wrote is already guarded and is left alone, and so is a member a base record sealed.
     private IEnumerable<MemberDeclarationSyntax> GuardedEqualityMembers(TypeDeclarationSyntax type)
     {
-        if (model.GetDeclaredSymbol(type, CompileBudget.Token) is not INamedTypeSymbol symbol
+        if (model.GetDeclaredSymbol(type) is not INamedTypeSymbol symbol
             || symbol.IsRefLikeType
             || symbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() != type)
         {
@@ -438,7 +438,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     private bool HasInstanceConstructor(TypeDeclarationSyntax type) => type switch
     {
         ClassDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordDeclaration } =>
-            model.GetDeclaredSymbol(type, CompileBudget.Token) is { IsStatic: false },
+            model.GetDeclaredSymbol(type) is { IsStatic: false },
         StructDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordStructDeclaration } => type.ParameterList is not null
             || type.Members.OfType<ConstructorDeclarationSyntax>().Any(constructor => !constructor.Modifiers.Any(SyntaxKind.StaticKeyword)),
         _ => false,
@@ -465,7 +465,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
             return visited;
         }
 
-        var index = node.ArgumentList.Arguments.IndexOf(argument => !model.GetConstantValue(argument.Expression, CompileBudget.Token).HasValue);
+        var index = node.ArgumentList.Arguments.IndexOf(argument => !model.GetConstantValue(argument.Expression).HasValue);
         if (index < 0)
         {
             return visited;
@@ -527,7 +527,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
             return (T)visited.WithBlock(WithEnterBefore(block, 0));
         }
 
-        var returnsValue = model.GetSymbolInfo(original, CompileBudget.Token).Symbol is not IMethodSymbol { ReturnsVoid: true };
+        var returnsValue = model.GetSymbolInfo(original).Symbol is not IMethodSymbol { ReturnsVoid: true };
         var guarded = GuardedBlock(default, visited.ExpressionBody!, default, returnsValue);
         return (T)visited.WithExpressionBody(null).WithBlock(guarded);
     }
@@ -536,7 +536,7 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     private bool IsExpressionTree(LambdaExpressionSyntax lambda) =>
         guardedSpan.Contains(lambda.SpanStart)
         && lambda.ExpressionBody is not null
-        && model.GetTypeInfo(lambda, CompileBudget.Token).ConvertedType?.OriginalDefinition.ToDisplayString()
+        && model.GetTypeInfo(lambda).ConvertedType?.OriginalDefinition.ToDisplayString()
             == "System.Linq.Expressions.Expression<TDelegate>";
 
     private static bool ReturnsValue(TypeSyntax returnType) =>

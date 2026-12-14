@@ -60,9 +60,9 @@ public class PlayerCodePrecheckTests
     }
 
     [Fact]
-    public void Check_CodeOverTheLengthLimit_RejectedWithoutLine()
+    public void CheckLength_CodeOverTheLimit_RejectedWithoutLine()
     {
-        var result = PlayerCodePrecheck.Check(new string('a', PlayerCodePrecheck.MaxLength + 1));
+        var result = PlayerCodePrecheck.CheckLength(new string('a', PlayerCodePrecheck.MaxLength + 1));
 
         Assert.NotNull(result);
         Assert.Null(result.Line);
@@ -71,8 +71,8 @@ public class PlayerCodePrecheckTests
     }
 
     [Fact]
-    public void Check_CodeExactlyAtTheLengthLimit_Accepted()
+    public void CheckLength_CodeExactlyAtTheLimit_Accepted()
     {
-        Assert.Null(PlayerCodePrecheck.Check(new string(' ', PlayerCodePrecheck.MaxLength - 1) + "a"));
+        Assert.Null(PlayerCodePrecheck.CheckLength(new string(' ', PlayerCodePrecheck.MaxLength - 1) + "a"));
     }
 }

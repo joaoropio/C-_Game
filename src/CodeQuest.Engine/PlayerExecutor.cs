@@ -4,20 +4,23 @@ using CodeQuest.Core.Running;
 
 namespace CodeQuest.Engine;
 
+// A spell the runner has compiled, with where the player's lines are and how many statements it has.
+internal sealed record CompiledSpell(byte[] Assembly, byte[] Pdb, int PlayerLineOffset, int PlayerLineCount, int StatementCount);
+
 // Runs a compiled player assembly's Validation.Run() in this process; only the runner process calls it.
 internal static class PlayerExecutor
 {
     private const int MaxShownLength = 10_000;
 
-    public static RunResult Execute(WorkerRequest request)
+    public static RunResult Execute(CompiledSpell spell)
     {
         var context = new PlayerLoadContext();
         try
         {
-            using var assemblyStream = new MemoryStream(request.Assembly);
-            using var pdbStream = new MemoryStream(request.Pdb);
+            using var assemblyStream = new MemoryStream(spell.Assembly);
+            using var pdbStream = new MemoryStream(spell.Pdb);
             var run = FindValidationMethod(context.LoadFromStream(assemblyStream, pdbStream));
-            return RunValidation(run, request);
+            return RunValidation(run, spell);
         }
         catch (Exception exception) when (exception is ReflectionTypeLoadException or TypeLoadException or BadImageFormatException)
         {
@@ -31,8 +34,7 @@ internal static class PlayerExecutor
         }
     }
 
-    // The statement count is the server's to add: it has the player code.
-    private static RunResult RunValidation(MethodInfo run, WorkerRequest request)
+    private static RunResult RunValidation(MethodInfo run, CompiledSpell spell)
     {
         try
         {
@@ -45,11 +47,11 @@ internal static class PlayerExecutor
             return RuntimeErrorExplainer.AfterTrip(TripKind(run))
                 ?? (checks.Any(check => !check.Passed)
                     ? new ChecksFailed(checks)
-                    : new Passed(0, checks));
+                    : new Passed(spell.StatementCount, checks));
         }
         catch (Exception exception)
         {
-            return RuntimeErrorExplainer.Classify(exception, request.PlayerLineOffset, request.PlayerLineCount, TripKind(run));
+            return RuntimeErrorExplainer.Classify(exception, spell.PlayerLineOffset, spell.PlayerLineCount, TripKind(run));
         }
     }
 

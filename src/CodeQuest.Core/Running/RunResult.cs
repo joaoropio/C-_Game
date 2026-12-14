@@ -2,7 +2,9 @@
 
 namespace CodeQuest.Core.Running;
 
-// The four outcomes of running code travel as JSON from the runner process back to the server.
+// Every outcome of a run travels as JSON from the runner process back to the server, which sends it nothing but text.
+[JsonDerivedType(typeof(CodeRejected), "codeRejected")]
+[JsonDerivedType(typeof(CompilationFailed), "compilationFailed")]
 [JsonDerivedType(typeof(ChecksFailed), "checksFailed")]
 [JsonDerivedType(typeof(Passed), "passed")]
 [JsonDerivedType(typeof(TimedOut), "timedOut")]

@@ -1,43 +1,41 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using CodeQuest.Core.Running;
 
 namespace CodeQuest.Engine;
 
-// What the server sends the runner process on stdin: the compiled assembly and where the player's lines are.
-internal sealed record WorkerRequest(byte[] Assembly, byte[] Pdb, int PlayerLineOffset, int PlayerLineCount);
-
 // What the runner sends back on stdout, as JSON: the result, or the message of an engine/content bug (kept loud).
 internal sealed record WorkerReply(RunResult? Result, string? EngineError);
 
+// The server sends the runner only the player's text and the level's data (a RunRequest), as one frame on stdin.
+// The runner answers with two marker bytes and one frame on stdout; a frame is a 4-byte length and then JSON.
 internal static class WorkerProtocol
 {
-    // The first byte the runner writes, once it has read the request and before the spell starts.
+    // The first byte the runner writes, once it has read the request: a death before it is the runner being broken.
     public const byte Started = 1;
 
-    public static void WriteRequest(Stream stream, WorkerRequest request)
-    {
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        writer.Write(request.PlayerLineOffset);
-        writer.Write(request.PlayerLineCount);
-        WriteBlock(writer, request.Assembly);
-        WriteBlock(writer, request.Pdb);
-    }
+    // The second byte, once reading and compiling the spell is over (also when it was rejected) and running it starts.
+    public const byte Compiled = 2;
 
-    public static WorkerRequest ReadRequest(Stream stream)
-    {
-        using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        var offset = reader.ReadInt32();
-        var count = reader.ReadInt32();
-        var assembly = ReadBlock(reader);
-        var pdb = ReadBlock(reader);
-        return new WorkerRequest(assembly, pdb, offset, count);
-    }
+    private const int HeaderBytes = sizeof(int);
 
-    public static WorkerReply? ReadReply(byte[] output)
+    public static void WriteRequest(Stream stream, RunRequest request) =>
+        WriteFrame(stream, JsonSerializer.SerializeToUtf8Bytes(request));
+
+    // Null when the server closed the pipe: the runner is done.
+    public static RunRequest? ReadRequest(Stream stream) =>
+        ReadFrameLength(stream) is { } length
+            ? JsonSerializer.Deserialize<RunRequest>(ReadFrameBody(stream, length))
+            : null;
+
+    public static void WriteReply(Stream stream, WorkerReply reply) =>
+        WriteFrame(stream, JsonSerializer.SerializeToUtf8Bytes(reply));
+
+    public static WorkerReply? ReadReply(byte[] body)
     {
         try
         {
-            return JsonSerializer.Deserialize<WorkerReply>(output);
+            return JsonSerializer.Deserialize<WorkerReply>(body);
         }
         catch (JsonException)
         {
@@ -45,13 +43,28 @@ internal static class WorkerProtocol
         }
     }
 
-    public static void WriteReply(Stream stream, WorkerReply reply) => JsonSerializer.Serialize(stream, reply);
-
-    private static void WriteBlock(BinaryWriter writer, byte[] bytes)
+    // Null when the stream ended before a whole header arrived.
+    public static int? ReadFrameLength(Stream stream)
     {
-        writer.Write(bytes.Length);
-        writer.Write(bytes);
+        Span<byte> header = stackalloc byte[HeaderBytes];
+        return stream.ReadAtLeast(header, HeaderBytes, throwOnEndOfStream: false) < HeaderBytes
+            ? null
+            : BinaryPrimitives.ReadInt32LittleEndian(header);
     }
 
-    private static byte[] ReadBlock(BinaryReader reader) => reader.ReadBytes(reader.ReadInt32());
+    public static byte[] ReadFrameBody(Stream stream, int length)
+    {
+        var body = new byte[length];
+        stream.ReadExactly(body);
+        return body;
+    }
+
+    private static void WriteFrame(Stream stream, byte[] body)
+    {
+        Span<byte> header = stackalloc byte[HeaderBytes];
+        BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
+        stream.Write(header);
+        stream.Write(body);
+        stream.Flush();
+    }
 }

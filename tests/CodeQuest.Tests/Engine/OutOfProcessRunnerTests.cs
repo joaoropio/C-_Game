@@ -8,7 +8,7 @@ namespace CodeQuest.Tests.Engine;
 // The player's code runs in a runner process, so what the guard cannot see (recursion inside the .NET library,
 // a loop in library code) kills or outlasts that process and never the server. These programs really run here:
 // they crash a process only if the runner is not a separate process, and then this test host dies with it.
-public class OutOfProcessRunnerTests
+public sealed class OutOfProcessRunnerTests : IDisposable
 {
     private const string Template = """
         public static class Spell
@@ -32,7 +32,12 @@ public class OutOfProcessRunnerTests
 
     private const string StackBlown = "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.";
 
-    private readonly RoslynCodeRunner _runner = new();
+    private readonly OutOfProcessExecutor _executor = new();
+    private readonly RoslynCodeRunner _runner;
+
+    public OutOfProcessRunnerTests() => _runner = new RoslynCodeRunner(_executor);
+
+    public void Dispose() => _executor.Dispose();
 
     private Task<RunResult> Run(string playerCode) =>
         _runner.RunAsync(new RunRequest(Template, playerCode, Validation), Language.En, CancellationToken.None);
@@ -101,7 +106,41 @@ public class OutOfProcessRunnerTests
 
         Assert.IsType<TimedOut>(result);
         Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(10));
-        Assert.Throws<ArgumentException>(() => Process.GetProcessById(_runner.LastWorkerId!.Value));
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(_executor.LastWorkerId!.Value));
+        await AssertTheNextRunStillPasses();
+    }
+
+    [Fact]
+    public async Task Run_TwoNormalRuns_ShareOneWarmRunner()
+    {
+        await AssertTheNextRunStillPasses();
+        var first = _executor.LastWorkerId;
+
+        await AssertTheNextRunStillPasses();
+
+        Assert.Equal(first, _executor.LastWorkerId);
+    }
+
+    [Fact]
+    public async Task Run_AfterATimeout_TheWarmRunnerIsReplaced()
+    {
+        await AssertTheNextRunStillPasses();
+        var warm = _executor.LastWorkerId;
+
+        Assert.IsType<TimedOut>(await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();"));
+        await AssertTheNextRunStillPasses();
+
+        Assert.NotEqual(warm, _executor.LastWorkerId);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(warm!.Value));
+    }
+
+    [Fact]
+    public async Task Run_WarmRunnerKilledWhileIdle_NextRunStartsAFreshOne()
+    {
+        await AssertTheNextRunStillPasses();
+        Process.GetProcessById(_executor.LastWorkerId!.Value).Kill();
+        await Task.Delay(300);
+
         await AssertTheNextRunStillPasses();
     }
 

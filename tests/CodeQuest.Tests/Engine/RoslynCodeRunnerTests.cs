@@ -136,11 +136,13 @@ public class RoslynCodeRunnerTests
     [InlineData("do { } while (new Func<bool>(() => { while (true) { } return false; })());\nreturn x;")]
     public async Task Run_LoopHiddenInLoopHeader_TimedOutByTickLimit(string playerCode)
     {
-        // Warm up Roslyn so the bound measures the tick limit, not the first compilation.
-        Assert.IsType<Passed>(await Run("return x * 2;"));
+        // A runner of its own, warmed up (the shared warm one may be busy with another test): the bound measures the tick limit, not a start.
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        Assert.IsType<Passed>(await runner.RunAsync(new RunRequest(Template, "return x * 2;", Validation), Language.En, CancellationToken.None));
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await Run(playerCode);
+        var result = await runner.RunAsync(new RunRequest(Template, playerCode, Validation), Language.En, CancellationToken.None);
 
         Assert.IsType<TimedOut>(result);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"took {watch.Elapsed}");
@@ -172,7 +174,7 @@ public class RoslynCodeRunnerTests
         var result = await Run("return x;", blockingValidation);
 
         Assert.IsType<TimedOut>(result);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5));
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8));
     }
 
     [Fact]

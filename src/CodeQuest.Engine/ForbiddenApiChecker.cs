@@ -67,7 +67,7 @@ internal static class ForbiddenApiChecker
                 continue;
             }
 
-            var symbol = model.GetSymbolInfo(name, CompileBudget.Token).Symbol;
+            var symbol = model.GetSymbolInfo(name).Symbol;
             if (symbol is not null && !IsAllowed(symbol))
             {
                 var playerLine = line + 1 - playerLineOffset;
