@@ -10,7 +10,7 @@ namespace CodeQuest.Engine;
 // compile) costs one process and not the server. The server sends the text and the level's data and gets the whole
 // RunResult back; it enforces two limits by killing the process: one for reading and compiling (the spell is too
 // complicated: 5 s of the runner's CPU time, so a busy machine does not count against the player, plus a wall-clock
-// backstop) and one for running (TimedOut: 3 s of CPU, 10 s of wall-clock).
+// backstop) and one for running (TimedOut: 3 s of CPU, 30 s of wall-clock).
 // A fresh runner needs more than a second to load and warm up the compiler. It does that before it writes
 // WorkerProtocol.Ready, and the 5 s for reading a spell start only after Ready, so starting a runner (or many at once)
 // never makes a correct spell "too complicated"; the start has a generous limit of its own, and missing it is answered as
@@ -18,7 +18,7 @@ namespace CodeQuest.Engine;
 // being broken (an engine fault, loud), a death after it with no reply is the player's spell (a blown stack).
 // Warm runners wait in a small pool that is refilled in the background whenever one is taken. A runner goes back to
 // the pool only after a run that ended normally and left little memory behind, and is replaced after MaxRunsPerWorker runs.
-internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? startUpLimit = null) : IDisposable
+internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? startUpLimit = null, TimeSpan? runWallLimit = null) : IDisposable
 {
     private const int MaxReplyBytes = 16 * 1024 * 1024;
     private const int MaxErrorTextChars = 2000;
@@ -34,10 +34,11 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
     // Both phases are limited by the runner's own CPU time, so a busy machine never makes a correct spell "too complicated"
     // or "too slow" (the player code cannot block without burning CPU); the wall-clock limit only catches a runner that is
     // stuck without burning any.
-    private sealed record Limits(TimeSpan Cpu, TimeSpan Wall);
+    // ExitGrace: how long the output of a runner that has already exited may take to end before that is reported as a fault.
+    internal sealed record Limits(TimeSpan Cpu, TimeSpan Wall, TimeSpan ExitGrace);
 
-    private static readonly Limits CompileLimits = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20));
-    private static readonly Limits RunLimits = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10));
+    private static readonly Limits CompileLimits = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5));
+    private static readonly Limits RunLimits = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
     // How long a runner that broke the protocol gets to exit on its own before it is killed to report on it.
@@ -45,6 +46,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
 
     private readonly string _workerPath = workerPath ?? DefaultWorkerPath;
     private readonly TimeSpan _startUpLimit = startUpLimit ?? DefaultStartUpLimit;
+    private readonly Limits _runLimits = runWallLimit is { } wallLimit ? RunLimits with { Wall = wallLimit } : RunLimits;
     private readonly object _gate = new();
     private readonly ConcurrentQueue<Worker> _pool = new();
     private readonly HashSet<Worker> _all = [];
@@ -249,14 +251,14 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             var compiled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reading = OnItsOwnThread(() => ReadReply(worker.Output, compiled));
             var sending = OnItsOwnThread(() => worker.Send(request));
-            if (!await FinishesInTime(Task.WhenAll(sending, compiled.Task), worker, cpuBefore, CompileLimits, cancellationToken))
+            if (!await FinishesInTime(Task.WhenAll(sending, compiled.Task), worker.CpuTime, () => worker.HasExited, cpuBefore, CompileLimits, cancellationToken))
             {
                 return new Attempt(new CodeRejected(PlayerMessages.SpellTooComplicated, null), false, null);
             }
 
             var sent = await sending;
 
-            if (!await FinishesInTime(reading, worker, worker.CpuTime(), RunLimits, cancellationToken))
+            if (!await FinishesInTime(reading, worker.CpuTime, () => worker.HasExited, worker.CpuTime(), _runLimits, cancellationToken))
             {
                 return new Attempt(new TimedOut(), false, null);
             }
@@ -306,15 +308,35 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
     }
 
     // Waits for the runner to finish a phase. The limit is the CPU time the runner uses meanwhile (sampled), with a
-    // wall-clock backstop; false when either ran out. A cancelled caller gets the cancellation.
-    private static async Task<bool> FinishesInTime(Task work, Worker worker, TimeSpan cpuBefore, Limits limits, CancellationToken cancellationToken)
+    // wall-clock backstop that is generous because a starved runner is slow, not stuck; false when either ran out.
+    // A runner that has exited is never called too slow: its output must end by itself (a fault if it does not).
+    // A cancelled caller gets the cancellation.
+    internal static async Task<bool> FinishesInTime(
+        Task work, Func<TimeSpan> cpuTime, Func<bool> hasExited, TimeSpan cpuBefore, Limits limits, CancellationToken cancellationToken)
     {
         var wall = Stopwatch.StartNew();
+        Stopwatch? deadFor = null;
         while (!work.IsCompleted)
         {
             await Task.WhenAny(work, Task.Delay(PollInterval, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
-            if (!work.IsCompleted && (worker.CpuTime() - cpuBefore > limits.Cpu || wall.Elapsed > limits.Wall))
+            if (work.IsCompleted)
+            {
+                break;
+            }
+
+            if (hasExited())
+            {
+                deadFor ??= Stopwatch.StartNew();
+                if (deadFor.Elapsed > limits.ExitGrace)
+                {
+                    throw new InvalidOperationException("The runner process exited but its output did not end.");
+                }
+
+                continue;
+            }
+
+            if (cpuTime() - cpuBefore > limits.Cpu || wall.Elapsed > limits.Wall)
             {
                 return false;
             }

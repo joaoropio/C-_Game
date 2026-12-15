@@ -172,14 +172,16 @@ public class RoslynCodeRunnerTests
                 }
             }
             """;
+        using var executor = new OutOfProcessExecutor(runWallLimit: TimeSpan.FromSeconds(2));
+        var runner = new RoslynCodeRunner(executor);
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await Run("return x;", blockingValidation);
+        var result = await runner.RunAsync(new RunRequest(Template, "return x;", blockingValidation), Language.En, CancellationToken.None);
 
         Assert.IsType<TimedOut>(result);
-        // Sleeping uses no CPU, so the wall-clock backstop (10 s) ends it; a runner that is still tiering its JIT in the
-        // background can use up the 3 s of CPU first, so only the bounds are asserted.
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(16));
+        // Sleeping uses no CPU, so the wall-clock backstop (shortened to 2 s here) ends it; a runner that is still tiering its
+        // JIT in the background can use up the 3 s of CPU first, so only the bounds are asserted.
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(12));
     }
 
     [Fact]
