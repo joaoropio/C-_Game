@@ -9,6 +9,17 @@ public class OutOfProcessProtocolTests
         OutOfProcessExecutor.ReadReply(new MemoryStream(bytes), new TaskCompletionSource());
 
     [Fact]
+    public void ServerBusy_TravelsAsAReply()
+    {
+        var wire = new MemoryStream();
+        WorkerProtocol.WriteReply(wire, new WorkerReply(new CodeQuest.Core.Running.ServerBusy(), null));
+
+        var reply = WorkerProtocol.ReadReply(wire.ToArray()[4..]);
+
+        Assert.IsType<CodeQuest.Core.Running.ServerBusy>(reply!.Result);
+    }
+
+    [Fact]
     public void ReadReply_SecondByteIsNotAMarker_IsGarbled() =>
         Assert.True(Read(WorkerProtocol.Started, 9, 0, 0, 0, 0).Garbled);
 

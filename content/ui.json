@@ -28,6 +28,7 @@
   "level.checkGot": { "pt": "deu", "en": "got" },
   "level.checkExpected": { "pt": "esperado", "en": "expected" },
   "level.timedOut": { "pt": "O feitiço demora demasiado: verifica ciclos ou chamadas que nunca acabam.", "en": "The spell takes too long: check for loops or calls that never end." },
+  "level.serverBusy": { "pt": "O servidor está ocupado: tenta outra vez daqui a pouco.", "en": "The server is busy: try again in a moment." },
   "level.runtimeError": { "pt": "O código falhou ao executar:", "en": "The code failed while running:" },
   "level.rejected": { "pt": "Este código não é permitido:", "en": "This code is not allowed:" },
   "level.line": { "pt": "Linha", "en": "Line" },

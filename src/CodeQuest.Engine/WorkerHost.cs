@@ -8,8 +8,9 @@ namespace CodeQuest.Engine;
 // process for the next one.
 public static class WorkerHost
 {
-    // The server kills a run after its limits; this only ends a worker whose server died in the middle of a request.
-    private static readonly TimeSpan OrphanLimit = TimeSpan.FromSeconds(15);
+    // The server kills a run after its limits (reading: up to 20 s of wall-clock, running: up to 10 s); this only ends a worker
+    // whose server died in the middle of a request, so it must outlast both of them, with a margin.
+    private static readonly TimeSpan OrphanLimit = TimeSpan.FromSeconds(45);
 
     // Roslyn's parser and binder recurse once per nesting level, so reading the spell gets a large stack.
     private const int CompileStackBytes = 256 * 1024 * 1024;

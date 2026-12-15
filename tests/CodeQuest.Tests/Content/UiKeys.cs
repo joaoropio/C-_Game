@@ -32,6 +32,7 @@ public static class UiKeys
         "level.checkGot",
         "level.checkExpected",
         "level.timedOut",
+        "level.serverBusy",
         "level.runtimeError",
         "level.rejected",
         "level.line",

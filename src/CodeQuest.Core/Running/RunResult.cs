@@ -8,6 +8,7 @@ namespace CodeQuest.Core.Running;
 [JsonDerivedType(typeof(ChecksFailed), "checksFailed")]
 [JsonDerivedType(typeof(Passed), "passed")]
 [JsonDerivedType(typeof(TimedOut), "timedOut")]
+[JsonDerivedType(typeof(ServerBusy), "serverBusy")]
 [JsonDerivedType(typeof(RuntimeError), "runtimeError")]
 public abstract record RunResult;
 
@@ -20,5 +21,8 @@ public sealed record ChecksFailed(IReadOnlyList<CheckOutcome> Checks) : RunResul
 public sealed record Passed(int StatementCount, IReadOnlyList<CheckOutcome> Checks) : RunResult;
 
 public sealed record TimedOut() : RunResult;
+
+// The server could not get a runner ready in time: nothing about the player's spell, so it is shown as a notice, not as a failure.
+public sealed record ServerBusy() : RunResult;
 
 public sealed record RuntimeError(LocalizedText Explanation, string Message, int? Line) : RunResult;

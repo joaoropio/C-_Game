@@ -21,7 +21,7 @@
                     <path d="M16 3l-4 8 6 4-5 6 3 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
                 </svg>
                 break;
-            case TimedOut:
+            case TimedOut or ServerBusy:
                 <svg class="icon icon-hourglass" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" focusable="false">
                     <path d="M7 3h16M7 27h16M9 3c0 7 6 8 6 12s-6 5-6 12M21 3c0 7-6 8-6 12s6 5 6 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
                     <path d="M12 24h6l-3-4z" fill="currentColor" />
@@ -93,6 +93,9 @@
         case TimedOut:
             <p>@Ui["level.timedOut"]</p>
             break;
+        case ServerBusy:
+            <p>@Ui["level.serverBusy"]</p>
+            break;
         case RuntimeError error:
             <p>@Ui["level.runtimeError"]</p>
             <p>@LinePrefix(error.Line)@error.Explanation.Get(Ui.Language)</p>
@@ -111,6 +114,7 @@
         CompilationFailed => "compile",
         Passed => "passed",
         TimedOut => "timeout",
+        ServerBusy => "busy",
         RuntimeError => "runtime",
         _ => "rejected",
     };

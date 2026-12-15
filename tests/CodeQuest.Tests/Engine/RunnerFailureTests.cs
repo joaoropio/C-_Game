@@ -160,6 +160,32 @@ public sealed class RunnerFailureTests : IDisposable
         Assert.All(correct, result => Assert.IsType<Passed>(result));
     }
 
+    // The 3 s for running are the runner's CPU time too: recursion and deep chains that end the runner at once, and a
+    // correct spell, must keep their own results while busy runs and the runners starting for them fight for the cores.
+    [Fact]
+    public async Task Run_RecursionAndDeepChainsWhileBusyRunsKeepEveryCoreBusy_KeepTheirOwnResults()
+    {
+        const string Endless = "var r = Enumerable.Repeat(1, int.MaxValue); return r.Concat(r).Concat(r).Max().ToString();";
+        const string Recursion = "int Down(int n) { return Down(n + 1) + 1; } return Down(0).ToString();";
+        const string DeepChain = "IEnumerable<int> chain = new[] { 1 }; for (int i = 0; i < 20000; i++) { chain = chain.Select(n => n + 1); } return chain.Sum().ToString();";
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        using var stop = new CancellationTokenSource();
+        var busy = Enumerable.Range(0, Environment.ProcessorCount * 4).Select(_ => KeepBusy(runner, Endless, stop.Token)).ToList();
+        await Task.Delay(500);
+
+        var explained = await Task.WhenAll(Enumerable.Range(0, 8).SelectMany(_ => new[] { Recursion, DeepChain }).Select(code => Run(runner, code)));
+        var correct = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Run(runner, "return \"ok\";")));
+        await stop.CancelAsync();
+        await Task.WhenAll(busy);
+
+        // On a machine this overloaded a runner may miss its 30 s start-up and the honest answer is "server busy" (a few at most);
+        // what must never happen is the spell being blamed: TimedOut, "too complicated" or another spell's result.
+        Assert.All(explained, result => Assert.True(result is RuntimeError or ServerBusy, result.ToString()));
+        Assert.All(correct, result => Assert.True(result is Passed or ServerBusy, result.ToString()));
+        Assert.InRange(explained.Concat(correct).Count(result => result is ServerBusy), 0, 4);
+    }
+
     private static async Task KeepBusy(RoslynCodeRunner runner, string playerCode, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
@@ -175,11 +201,9 @@ public sealed class RunnerFailureTests : IDisposable
         using var executor = new OutOfProcessExecutor(startUpLimit: TimeSpan.FromMilliseconds(200));
         var runner = new RoslynCodeRunner(executor);
 
-        var error = Assert.IsType<RuntimeError>(await Run(runner, "return \"ok\";"));
+        Assert.IsType<ServerBusy>(await Run(runner, "return \"ok\";"));
         var slow = executor.LastWorkerId!.Value;
 
-        Assert.Equal("O servidor está ocupado: tenta outra vez daqui a pouco.", error.Explanation.Pt);
-        Assert.Equal("The server is busy: try again in a moment.", error.Explanation.En);
         Assert.DoesNotContain(slow, executor.WorkerIds);
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(slow));
     }
