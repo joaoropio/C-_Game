@@ -16,10 +16,52 @@ public static class WorkerHost
 
     private static readonly PlayerCompiler Compiler = new();
 
+    // Spells the runner reads and runs before it says it is ready: they cover the commonly used checks, rewriters and
+    // language features, so the first real spell does not pay for JIT-compiling them while a player waits.
+    private static readonly RunRequest[] WarmUpRequests =
+    [
+        new(
+            "public static class Spell\n{\n    public static int Twice(int x)\n    {\n        //{{PLAYER_CODE}}\n    }\n}",
+            "var list = new List<int> { x, 2 };\nforeach (var n in list) { x += n; }\nwhile (x > 100) { x--; }\nreturn list.Where(n => n > 0).Select(n => n * 2).Sum() + x;",
+            WarmUpValidation("Spell.Twice(1).ToString()"),
+            World: 1),
+        new(
+            "// {{PLAYER_CODE}}",
+            WarmUpFileSpell,
+            WarmUpValidation("new Flask<int>().Describe(3)"),
+            World: 4),
+    ];
+
+    private const string WarmUpFileSpell = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        record Point(int X, int Y);
+        class Flask<T> where T : notnull
+        {
+            private readonly List<T> _items = new();
+            public string Describe(object? o) => o switch { int n when n > 1 => $"big {n}", string s => s, Point(var x, _) => "p" + x, null => "none", _ => "other" };
+            public int Sum(IEnumerable<int> xs) => xs.Where(a => a > 0).Select(a => a * 2).OrderBy(a => a).Concat(Enumerable.Repeat(1, 2)).Sum();
+        }
+        """;
+
+    private static string WarmUpValidation(string actual) => $$"""
+        public static class Validation
+        {
+            public static global::System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run()
+            {
+                yield return ("warm-up", "x", {{actual}});
+            }
+        }
+        """;
+
     public static int Run(Stream input, Stream output)
     {
         // Console writes by the player go nowhere: stdout carries the reply and nothing else.
         Console.SetOut(TextWriter.Null);
+        WarmUp();
+        output.WriteByte(WorkerProtocol.Ready);
+        output.Flush();
         while (WorkerProtocol.ReadRequest(input) is { } request)
         {
             using var watchdog = new Timer(_ => Environment.Exit(1), null, OrphanLimit, Timeout.InfiniteTimeSpan);
@@ -35,6 +77,19 @@ public static class WorkerHost
         }
 
         return 0;
+    }
+
+    // Loading Roslyn and JIT-compiling the compiler takes over a second: do it before the first request, with a small
+    // spells that go through the checks, the compile and the run.
+    private static void WarmUp()
+    {
+        foreach (var request in WarmUpRequests)
+        {
+            if (OnItsOwnThread(() => ReadSpell(request), CompileStackBytes).Spell is { } spell)
+            {
+                OnItsOwnThread(() => Execute(spell), 0);
+            }
+        }
     }
 
     private sealed record SpellStage(WorkerReply? Reply, CompiledSpell? Spell);

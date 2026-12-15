@@ -55,6 +55,17 @@ public class ForbiddenApiCheckerTests
     [Fact]
     public void Check_ThreadSleep_Rejected() => AssertRejected("Thread.Sleep(10);", "System.Threading.Thread");
 
+    // The runner is reused: a player must not keep data or memory across runs through process-wide state.
+    [Theory]
+    [InlineData("AppContext.SetData(\"k\", \"v\");", "System.AppContext")]
+    [InlineData("var v = AppContext.GetData(\"k\");", "System.AppContext")]
+    [InlineData("AppContext.SetSwitch(\"k\", true);", "System.AppContext")]
+    [InlineData("Console.CancelKeyPress += (s, e) => { };", "System.Console.CancelKeyPress")]
+    [InlineData("Encoding.RegisterProvider(null!);", "System.Text.Encoding.RegisterProvider")]
+    [InlineData("var s = string.Intern(\"k\");", "string.Intern")]
+    [InlineData("var s = string.IsInterned(\"k\");", "string.IsInterned")]
+    public void Check_ProcessWideState_Rejected(string code, string expectedSymbol) => AssertRejected(code, expectedSymbol);
+
     [Fact]
     public void Check_EnvironmentExit_Rejected() => AssertRejected("Environment.Exit(0);", "System.Environment");
 

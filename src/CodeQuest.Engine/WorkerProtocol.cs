@@ -11,6 +11,10 @@ internal sealed record WorkerReply(RunResult? Result, string? EngineError);
 // The runner answers with two marker bytes and one frame on stdout; a frame is a 4-byte length and then JSON.
 internal static class WorkerProtocol
 {
+    // Written once, when the runner has loaded and warmed up the compiler and waits for its first request: the server
+    // starts its clock for reading a spell only after it, so the start of a runner never counts against that limit.
+    public const byte Ready = 3;
+
     // The first byte the runner writes, once it has read the request: a death before it is the runner being broken.
     public const byte Started = 1;
 

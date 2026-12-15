@@ -100,6 +100,8 @@ public sealed class OutOfProcessRunnerTests : IDisposable
     [Fact]
     public async Task Run_BusyLoopInsideTheLibrary_TimedOutAndTheWorkerIsKilled()
     {
+        await AssertTheNextRunStillPasses();
+        await _executor.WaitUntilPoolIsWarmAsync();
         var clock = Stopwatch.StartNew();
 
         var result = await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();");
@@ -110,15 +112,30 @@ public sealed class OutOfProcessRunnerTests : IDisposable
         await AssertTheNextRunStillPasses();
     }
 
+    // A runner whose memory grew is not kept for the next player.
     [Fact]
-    public async Task Run_TwoNormalRuns_ShareOneWarmRunner()
+    public async Task Run_SpellThatLeavesAHugeHeap_RunnerIsNotReused()
     {
-        await AssertTheNextRunStillPasses();
-        var first = _executor.LastWorkerId;
+        var passed = Assert.IsType<Passed>(await Run("var big = new int[150_000_000]; big[7] = 1; return x * 2 + big[7] - 1;"));
+        var big = _executor.LastWorkerId;
 
         await AssertTheNextRunStillPasses();
 
-        Assert.Equal(first, _executor.LastWorkerId);
+        Assert.NotEqual(big, _executor.LastWorkerId);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(big!.Value));
+    }
+
+    [Fact]
+    public async Task Run_ManyNormalRuns_ReuseTheSmallWarmPool()
+    {
+        var seen = new HashSet<int?>();
+        for (var i = 0; i < 8; i++)
+        {
+            await AssertTheNextRunStillPasses();
+            seen.Add(_executor.LastWorkerId);
+        }
+
+        Assert.InRange(seen.Count, 1, 3);
     }
 
     [Fact]
@@ -134,11 +151,32 @@ public sealed class OutOfProcessRunnerTests : IDisposable
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(warm!.Value));
     }
 
+    // Dispose ends every runner, also the ones in the middle of a run, and none of them goes back to the pool.
+    [Fact]
+    public async Task Dispose_WhileASpellIsRunning_KillsEveryRunner()
+    {
+        await AssertTheNextRunStillPasses();
+        var running = Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();");
+        await Task.Delay(1000);
+        var ids = _executor.WorkerIds;
+
+        _executor.Dispose();
+
+        Assert.NotEmpty(ids);
+        Assert.All(ids, id => Assert.Throws<ArgumentException>(() => Process.GetProcessById(id)));
+        await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Empty(_executor.WorkerIds);
+    }
+
     [Fact]
     public async Task Run_WarmRunnerKilledWhileIdle_NextRunStartsAFreshOne()
     {
         await AssertTheNextRunStillPasses();
-        Process.GetProcessById(_executor.LastWorkerId!.Value).Kill();
+        foreach (var id in _executor.WorkerIds)
+        {
+            Process.GetProcessById(id).Kill();
+        }
+
         await Task.Delay(300);
 
         await AssertTheNextRunStillPasses();

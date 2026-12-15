@@ -17,6 +17,7 @@ internal static class ForbiddenApiChecker
     private static readonly string[] ForbiddenTypes =
     [
         "System.Environment",
+        "System.AppContext",
         "System.AppDomain",
         "System.GC",
         "System.Activator",
@@ -28,19 +29,27 @@ internal static class ForbiddenApiChecker
         "System.Linq.ParallelEnumerable",
     ];
 
-    private static readonly string[] ForbiddenConsoleMembers =
-    [
-        "ReadLine",
-        "ReadKey",
-        "Read",
-        "In",
-        "OpenStandardInput",
-        "SetIn",
-        "SetOut",
-        "SetError",
-        "OpenStandardOutput",
-        "OpenStandardError",
-    ];
+    // The runner process is reused for the next player, so nothing that registers or keeps process-wide state is allowed:
+    // the console streams and handlers, encoding providers and the string intern pool.
+    private static readonly Dictionary<string, string[]> ForbiddenMembers = new()
+    {
+        ["System.Console"] =
+        [
+            "ReadLine",
+            "ReadKey",
+            "Read",
+            "In",
+            "OpenStandardInput",
+            "SetIn",
+            "SetOut",
+            "SetError",
+            "OpenStandardOutput",
+            "OpenStandardError",
+            "CancelKeyPress",
+        ],
+        ["System.Text.Encoding"] = ["RegisterProvider"],
+        ["string"] = ["Intern", "IsInterned"],
+    };
 
     public static CodeRejected? Check(SemanticModel model, SyntaxNode root, int playerLineOffset, int playerLineCount)
     {
@@ -121,7 +130,7 @@ internal static class ForbiddenApiChecker
                 return true;
             }
 
-            if (typeName == "System.Console" && symbol is not ITypeSymbol && ForbiddenConsoleMembers.Contains(symbol.Name))
+            if (symbol is not ITypeSymbol && ForbiddenMembers.TryGetValue(typeName, out var members) && members.Contains(symbol.Name))
             {
                 return true;
             }

@@ -37,14 +37,22 @@ public sealed class RunnerFailureTests : IDisposable
 
     private readonly string _brokenRunnerFolder = Path.Combine(Path.GetTempPath(), "cq-broken-runner-" + Guid.NewGuid().ToString("N"));
 
-    private readonly List<OutOfProcessExecutor> _executors = [];
+    private OutOfProcessExecutor? _brokenExecutor;
 
     public void Dispose()
     {
-        _executors.ForEach(executor => executor.Dispose());
-        if (Directory.Exists(_brokenRunnerFolder))
+        _brokenExecutor?.Dispose();
+        // A process that was just killed can keep its file locked for a moment.
+        for (var attempt = 0; Directory.Exists(_brokenRunnerFolder); attempt++)
         {
-            Directory.Delete(_brokenRunnerFolder, recursive: true);
+            try
+            {
+                Directory.Delete(_brokenRunnerFolder, recursive: true);
+            }
+            catch (UnauthorizedAccessException) when (attempt < 20)
+            {
+                Thread.Sleep(250);
+            }
         }
     }
 
@@ -58,7 +66,8 @@ public sealed class RunnerFailureTests : IDisposable
         var name = OperatingSystem.IsWindows() ? "CodeQuest.Runner.exe" : "CodeQuest.Runner";
         var broken = Path.Combine(_brokenRunnerFolder, name);
         File.Copy(Path.Combine(AppContext.BaseDirectory, name), broken);
-        return new RoslynCodeRunner(new OutOfProcessExecutor(broken));
+        _brokenExecutor = new OutOfProcessExecutor(broken);
+        return new RoslynCodeRunner(_brokenExecutor);
     }
 
     [Fact]
@@ -104,30 +113,27 @@ public sealed class RunnerFailureTests : IDisposable
     public async Task Run_ManyBusyRunsAtOnce_DoNotMakeACorrectRunTimeOut()
     {
         const string Endless = "var r = Enumerable.Repeat(1, int.MaxValue); return r.Concat(r).Concat(r).Concat(r).Concat(r).Concat(r).Max().ToString();";
-        // The correct runs have warm runners of their own, so they do not wait for a fresh runner to start among the busy ones.
-        var correctRunners = Enumerable.Range(0, 8).Select(_ => WarmRunner()).ToList();
-        foreach (var warm in correctRunners)
-        {
-            Assert.IsType<Passed>(await Run(warm, "return \"ok\";"));
-        }
-
         var busy = Enumerable.Range(0, Math.Min(Environment.ProcessorCount * 2, 32))
             .Select(_ => Run(new RoslynCodeRunner(), Endless))
             .ToList();
         await Task.Delay(500);
 
-        var correct = await Task.WhenAll(correctRunners.Select(runner => Run(runner, "return \"ok\";")));
+        var correct = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Run(new RoslynCodeRunner(), "return \"ok\";")));
 
         Assert.All(correct, result => Assert.IsType<Passed>(result));
-        // Starting dozens of fresh runners at once can use up the 5 s for reading the spell: that answer is as good as a time-out here.
-        Assert.All(await Task.WhenAll(busy), result => Assert.True(result is TimedOut or CodeRejected, result.ToString()));
+        Assert.All(await Task.WhenAll(busy), result => Assert.IsType<TimedOut>(result));
     }
 
-    private RoslynCodeRunner WarmRunner()
+    // Many players pressing Run at once on a server that has just started: the start of a runner must not count against the 5 s for reading a spell.
+    [Fact]
+    public async Task Run_ManyRunsAtOnceOnAFreshServer_AllPass()
     {
-        var executor = new OutOfProcessExecutor();
-        _executors.Add(executor);
-        return new RoslynCodeRunner(executor);
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Run(runner, "return \"ok\";")));
+
+        Assert.All(results, result => Assert.IsType<Passed>(result));
     }
 
     [Fact]
