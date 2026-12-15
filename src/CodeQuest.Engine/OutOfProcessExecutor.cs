@@ -40,6 +40,9 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
     private static readonly Limits RunLimits = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10));
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
+    // How long a runner that broke the protocol gets to exit on its own before it is killed to report on it.
+    private static readonly TimeSpan ExitReportLimit = TimeSpan.FromSeconds(5);
+
     private readonly string _workerPath = workerPath ?? DefaultWorkerPath;
     private readonly TimeSpan _startUpLimit = startUpLimit ?? DefaultStartUpLimit;
     private readonly object _gate = new();
@@ -497,9 +500,21 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             }
         }
 
+        // Why the runner is broken. One that broke the protocol but stays alive is killed after ExitReportLimit, so it cannot hang the request.
         public async Task<string> ExitReportAsync(CancellationToken cancellationToken)
         {
-            await _process.WaitForExitAsync(cancellationToken);
+            using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            bound.CancelAfter(ExitReportLimit);
+            try
+            {
+                await _process.WaitForExitAsync(bound.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                await KillAsync();
+                return $"the process did not exit within {ExitReportLimit.TotalSeconds:F0} s and was killed: {ErrorText}";
+            }
+
             await _errorDrained.WaitAsync(cancellationToken);
             return $"exit code {_process.ExitCode}: {ErrorText}";
         }

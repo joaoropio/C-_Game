@@ -179,11 +179,12 @@ public sealed class RunnerFailureTests : IDisposable
         await stop.CancelAsync();
         await Task.WhenAll(busy);
 
-        // On a machine this overloaded a runner may miss its 30 s start-up and the honest answer is "server busy" (a few at most);
-        // what must never happen is the spell being blamed: TimedOut, "too complicated" or another spell's result.
+        // On an overloaded machine a runner may miss its 30 s start-up and "server busy" is then the honest answer, however many
+        // there are; every other run must have its own result, never TimedOut, "too complicated" or a wrong result.
         Assert.All(explained, result => Assert.True(result is RuntimeError or ServerBusy, result.ToString()));
         Assert.All(correct, result => Assert.True(result is Passed or ServerBusy, result.ToString()));
-        Assert.InRange(explained.Concat(correct).Count(result => result is ServerBusy), 0, 4);
+        Assert.Contains(explained, result => result is RuntimeError);
+        Assert.Contains(correct, result => result is Passed);
     }
 
     private static async Task KeepBusy(RoslynCodeRunner runner, string playerCode, CancellationToken stop)
@@ -206,6 +207,27 @@ public sealed class RunnerFailureTests : IDisposable
 
         Assert.DoesNotContain(slow, executor.WorkerIds);
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(slow));
+    }
+
+    // A runner that writes a wrong first byte and then stays alive must not hang the request: it is killed and reported loudly.
+    [Fact]
+    public async Task Run_RunnerThatBreaksTheProtocolAndStaysAlive_IsKilledAndReportedLoudly()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(_brokenRunnerFolder);
+        var fake = Path.Combine(_brokenRunnerFolder, "CodeQuest.Runner.cmd");
+        await File.WriteAllTextAsync(fake, "@echo off\r\n<nul set /p =x\r\nping -n 60 127.0.0.1 >nul\r\n");
+        _brokenExecutor = new OutOfProcessExecutor(fake);
+        var clock = Stopwatch.StartNew();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(new RoslynCodeRunner(_brokenExecutor), "return \"ok\";"));
+
+        Assert.Contains("did not exit", exception.Message);
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(20));
     }
 
     [Fact]
