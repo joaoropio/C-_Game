@@ -16,8 +16,10 @@ public static class WorkerHost
 
     private static readonly PlayerCompiler Compiler = new();
 
-    // Spells the runner reads and runs before it says it is ready: they cover the commonly used checks, rewriters and
-    // language features, so the first real spell does not pay for JIT-compiling them while a player waits.
+    // Spells the runner reads and runs before it says it is ready: one per kind of level (a method body, whole methods in a
+    // class, whole types at file level in World 3, and World 4 with generics, records, lambdas that capture a variable,
+    // LINQ and events), so the first real spell does not pay for JIT-compiling the checks, rewriters and language
+    // features it goes through (that time would come out of the player's 5 s).
     private static readonly RunRequest[] WarmUpRequests =
     [
         new(
@@ -26,11 +28,84 @@ public static class WorkerHost
             WarmUpValidation("Spell.Twice(1).ToString()"),
             World: 1),
         new(
+            "public static partial class Spell\n{\n    // {{PLAYER_CODE}}\n}",
+            WarmUpClassSpell,
+            WarmUpValidation("Spell.Total(new[] { 1, 2 }).ToString() + Spell.Total(new List<int> { 3 }) + Spell.Label(\"ab\")"),
+            World: 2),
+        new(
+            "// {{PLAYER_CODE}}",
+            WarmUpTypesSpell,
+            WarmUpValidation("RuneMath.Total(new[] { new Rune { Power = 2 } }).ToString() + new Wolf().Sound() + new Wolf()"),
+            World: 3),
+        new(
             "// {{PLAYER_CODE}}",
             WarmUpFileSpell,
-            WarmUpValidation("new Flask<int>().Describe(3)"),
+            WarmUpValidation("new Flask<int>().Describe(3) + new Flask<int>().Multiplier(3)(4) + typeof(Flask<int>).GetMethod(\"Describe\")!.Name"),
             World: 4),
     ];
+
+    private const string WarmUpClassSpell = """
+        public static int Total(int[] items)
+        {
+            int sum = 0;
+            for (int i = 0; i < items.Length; i++)
+            {
+                sum += items[i];
+            }
+
+            return sum;
+        }
+
+        public static int Total(List<int> items)
+        {
+            var seen = new Dictionary<string, int>();
+            foreach (var item in items)
+            {
+                seen["k" + item] = item;
+            }
+
+            return seen.Count;
+        }
+
+        public static string Label(string name)
+        {
+            try
+            {
+                return name.Substring(1).ToUpper() + name.Length;
+            }
+            catch (Exception)
+            {
+                return "?";
+            }
+        }
+        """;
+
+    private const string WarmUpTypesSpell = """
+        enum Element { Fire, Water }
+        struct Rune { public Element Element; public int Power; }
+        interface IBeast { string Sound(); }
+        abstract class Beast : IBeast
+        {
+            public string Name;
+            protected Beast(string name) { Name = name; }
+            public abstract string Sound();
+            public override string ToString() => Name;
+        }
+        class Wolf : Beast
+        {
+            public Wolf() : base("wolf") { }
+            public override string Sound() => "howl";
+        }
+        static class RuneMath
+        {
+            public static int Total(Rune[] runes)
+            {
+                int total = 0;
+                foreach (Rune rune in runes) { total += rune.Power; }
+                return total;
+            }
+        }
+        """;
 
     private const string WarmUpFileSpell = """
         using System;
@@ -40,8 +115,18 @@ public static class WorkerHost
         class Flask<T> where T : notnull
         {
             private readonly List<T> _items = new();
+            public event Action<int>? Poured;
+            public void Pour(int n) { Poured?.Invoke(n); }
             public string Describe(object? o) => o switch { int n when n > 1 => $"big {n}", string s => s, Point(var x, _) => "p" + x, null => "none", _ => "other" };
             public int Sum(IEnumerable<int> xs) => xs.Where(a => a > 0).Select(a => a * 2).OrderBy(a => a).Concat(Enumerable.Repeat(1, 2)).Sum();
+            public Func<int, int> Multiplier(int factor) { return x => x * factor; }
+            public List<int> Apply(List<int> items, Func<int, int> f)
+            {
+                var calls = 0;
+                var result = items.Select(item => { calls++; return f(item); }).ToList();
+                Poured += n => calls += n;
+                return result;
+            }
         }
         """;
 
@@ -81,15 +166,23 @@ public static class WorkerHost
 
     // Loading Roslyn and JIT-compiling the compiler takes over a second: do it before the first request, with a small
     // spells that go through the checks, the compile and the run.
-    private static void WarmUp()
+    // Returns how many of them did not compile and run (a test keeps that at zero: a warm-up that is rejected warms nothing).
+    internal static int WarmUp()
     {
+        var failed = 0;
         foreach (var request in WarmUpRequests)
         {
             if (OnItsOwnThread(() => ReadSpell(request), CompileStackBytes).Spell is { } spell)
             {
-                OnItsOwnThread(() => Execute(spell), 0);
+                failed += OnItsOwnThread(() => Execute(spell), 0) is { Result: not null } ? 0 : 1;
+            }
+            else
+            {
+                failed++;
             }
         }
+
+        return failed;
     }
 
     private sealed record SpellStage(WorkerReply? Reply, CompiledSpell? Spell);

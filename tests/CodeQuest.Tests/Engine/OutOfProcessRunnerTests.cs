@@ -138,17 +138,22 @@ public sealed class OutOfProcessRunnerTests : IDisposable
         Assert.InRange(seen.Count, 1, 3);
     }
 
+    // The pool has two warm runners, so the next run may legitimately take the other one: what must never come back is the killed one.
     [Fact]
-    public async Task Run_AfterATimeout_TheWarmRunnerIsReplaced()
+    public async Task Run_AfterATimeout_TheKilledRunnerNeverComesBack()
     {
         await AssertTheNextRunStillPasses();
-        var warm = _executor.LastWorkerId;
 
         Assert.IsType<TimedOut>(await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();"));
-        await AssertTheNextRunStillPasses();
+        var killed = _executor.LastWorkerId!.Value;
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertTheNextRunStillPasses();
+            Assert.NotEqual(killed, _executor.LastWorkerId);
+        }
 
-        Assert.NotEqual(warm, _executor.LastWorkerId);
-        Assert.Throws<ArgumentException>(() => Process.GetProcessById(warm!.Value));
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(killed));
+        Assert.DoesNotContain(killed, _executor.WorkerIds);
     }
 
     // Dispose ends every runner, also the ones in the middle of a run, and none of them goes back to the pool.

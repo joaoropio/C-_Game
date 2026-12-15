@@ -27,10 +27,21 @@ internal static class ForbiddenApiChecker
         "System.Progress<T>",
         "System.Lazy<T>",
         "System.Linq.ParallelEnumerable",
+        "System.UriParser",
+        "System.GenericUriParser",
+        "System.FileStyleUriParser",
+        "System.FtpStyleUriParser",
+        "System.GopherStyleUriParser",
+        "System.HttpStyleUriParser",
+        "System.LdapStyleUriParser",
+        "System.NetPipeStyleUriParser",
+        "System.NetTcpStyleUriParser",
+        "System.NewsStyleUriParser",
     ];
 
     // The runner process is reused for the next player, so nothing that registers or keeps process-wide state is allowed:
-    // the console streams and handlers, encoding providers and the string intern pool.
+    // the console streams, handlers and encodings, encoding providers, URI parsers (UriParser.Register is permanent) and
+    // the string intern pool.
     private static readonly Dictionary<string, string[]> ForbiddenMembers = new()
     {
         ["System.Console"] =
@@ -46,6 +57,8 @@ internal static class ForbiddenApiChecker
             "OpenStandardOutput",
             "OpenStandardError",
             "CancelKeyPress",
+            "OutputEncoding",
+            "InputEncoding",
         ],
         ["System.Text.Encoding"] = ["RegisterProvider"],
         ["string"] = ["Intern", "IsInterned"],

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using CodeQuest.Core;
+using CodeQuest.Core.Levels;
 using CodeQuest.Core.Running;
 using CodeQuest.Engine;
 
@@ -134,6 +136,52 @@ public sealed class RunnerFailureTests : IDisposable
         var results = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Run(runner, "return \"ok\";")));
 
         Assert.All(results, result => Assert.IsType<Passed>(result));
+    }
+
+    // The 5 s for reading a spell are the runner's CPU time, not wall-clock: a machine kept busy by other runs (and by
+    // the runners that start in the background for them) must not turn correct World 4 spells into "too complicated".
+    [Fact]
+    public async Task Run_CorrectWorldFourSpellsWhileBusyRunsKeepEveryCoreBusy_AllPass()
+    {
+        const string Endless = "var r = Enumerable.Repeat(1, int.MaxValue); return r.Concat(r).Concat(r).Max().ToString();";
+        var levels = LevelRepository.Load(Path.Combine(AppContext.BaseDirectory, "content", "levels"));
+        var spells = new[] { "21-lambdas", "23-records" }.Select(id => levels.Single(level => level.Id == id)).ToList();
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        using var stop = new CancellationTokenSource();
+        var busy = Enumerable.Range(0, Environment.ProcessorCount * 4).Select(_ => KeepBusy(runner, Endless, stop.Token)).ToList();
+        await Task.Delay(500);
+
+        var correct = await Task.WhenAll(Enumerable.Range(0, 4).SelectMany(_ => spells).Select(level =>
+            runner.RunAsync(new RunRequest(level.Template, level.Solution, level.ValidationSource, level.World), Language.En, CancellationToken.None)));
+        await stop.CancelAsync();
+        await Task.WhenAll(busy);
+
+        Assert.All(correct, result => Assert.IsType<Passed>(result));
+    }
+
+    private static async Task KeepBusy(RoslynCodeRunner runner, string playerCode, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            await Run(runner, playerCode);
+        }
+    }
+
+    // A runner that is not ready in time is the server being too busy: not a broken runner, not the player's fault.
+    [Fact]
+    public async Task Run_RunnerNotReadyInTime_AnswersThatTheServerIsBusyAndKillsIt()
+    {
+        using var executor = new OutOfProcessExecutor(startUpLimit: TimeSpan.FromMilliseconds(200));
+        var runner = new RoslynCodeRunner(executor);
+
+        var error = Assert.IsType<RuntimeError>(await Run(runner, "return \"ok\";"));
+        var slow = executor.LastWorkerId!.Value;
+
+        Assert.Equal("O servidor está ocupado: tenta outra vez daqui a pouco.", error.Explanation.Pt);
+        Assert.Equal("The server is busy: try again in a moment.", error.Explanation.En);
+        Assert.DoesNotContain(slow, executor.WorkerIds);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(slow));
     }
 
     [Fact]

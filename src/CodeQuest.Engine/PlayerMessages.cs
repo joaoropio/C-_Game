@@ -344,6 +344,10 @@ internal static class PlayerMessages
         "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.",
         "The spell blew the stack: there is a recursion or a chain that goes too deep.");
 
+    public static readonly LocalizedText ServerBusy = new(
+        "O servidor está ocupado: tenta outra vez daqui a pouco.",
+        "The server is busy: try again in a moment.");
+
     public static readonly LocalizedText ResultTooBig = new(
         "O resultado é grande demais.",
         "The result is too big.");

@@ -64,6 +64,11 @@ public class ForbiddenApiCheckerTests
     [InlineData("Encoding.RegisterProvider(null!);", "System.Text.Encoding.RegisterProvider")]
     [InlineData("var s = string.Intern(\"k\");", "string.Intern")]
     [InlineData("var s = string.IsInterned(\"k\");", "string.IsInterned")]
+    [InlineData("Console.OutputEncoding = Encoding.Unicode;", "System.Console.OutputEncoding")]
+    [InlineData("Console.InputEncoding = Encoding.Unicode;", "System.Console.InputEncoding")]
+    [InlineData("UriParser.Register(new GenericUriParser(GenericUriParserOptions.Default), \"x\", 1);", "System.UriParser")]
+    [InlineData("var p = new GenericUriParser(GenericUriParserOptions.Default);", "System.GenericUriParser")]
+    [InlineData("var p = new HttpStyleUriParser();", "System.HttpStyleUriParser")]
     public void Check_ProcessWideState_Rejected(string code, string expectedSymbol) => AssertRejected(code, expectedSymbol);
 
     [Fact]

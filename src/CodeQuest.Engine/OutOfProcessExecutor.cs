@@ -9,15 +9,16 @@ namespace CodeQuest.Engine;
 // compiler or in library code, FailFast) or never ends (a loop the guard cannot see, a spell that takes minutes to
 // compile) costs one process and not the server. The server sends the text and the level's data and gets the whole
 // RunResult back; it enforces two limits by killing the process: one for reading and compiling (the spell is too
-// complicated) and one for running (TimedOut).
+// complicated: 5 s of the runner's CPU time, so a busy machine does not count against the player, plus a wall-clock
+// backstop) and one for running (TimedOut: 3 s of wall-clock).
 // A fresh runner needs more than a second to load and warm up the compiler. It does that before it writes
 // WorkerProtocol.Ready, and the 5 s for reading a spell start only after Ready, so starting a runner (or many at once)
-// never makes a correct spell "too complicated"; the start has a generous limit of its own, and missing it is an engine
-// fault. The runner then writes WorkerProtocol.Started once it has read a request: a death before that is the runner
+// never makes a correct spell "too complicated"; the start has a generous limit of its own, and missing it is answered as
+// "the server is busy" (and logged). The runner then writes WorkerProtocol.Started once it has read a request: a death before that is the runner
 // being broken (an engine fault, loud), a death after it with no reply is the player's spell (a blown stack).
 // Warm runners wait in a small pool that is refilled in the background whenever one is taken. A runner goes back to
 // the pool only after a run that ended normally and left little memory behind, and is replaced after MaxRunsPerWorker runs.
-internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposable
+internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? startUpLimit = null) : IDisposable
 {
     private const int MaxReplyBytes = 16 * 1024 * 1024;
     private const int MaxErrorTextChars = 2000;
@@ -29,11 +30,16 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposa
         AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "CodeQuest.Runner.exe" : "CodeQuest.Runner");
 
-    private static readonly TimeSpan StartUpLimit = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan CompileLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultStartUpLimit = TimeSpan.FromSeconds(30);
+    // Reading a spell is limited by the runner's own CPU time, so a busy machine never makes a correct spell "too complicated";
+    // the wall-clock limit only catches a runner that is stuck without burning CPU.
+    private static readonly TimeSpan CompileCpuLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan CompileWallLimit = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan CompilePollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan RunLimit = TimeSpan.FromSeconds(3);
 
     private readonly string _workerPath = workerPath ?? DefaultWorkerPath;
+    private readonly TimeSpan _startUpLimit = startUpLimit ?? DefaultStartUpLimit;
     private readonly object _gate = new();
     private readonly ConcurrentQueue<Worker> _pool = new();
     private readonly HashSet<Worker> _all = [];
@@ -221,24 +227,30 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposa
     private async Task<Attempt> RunOn(Worker worker, RunRequest request, CancellationToken cancellationToken)
     {
         LastWorkerId = worker.Id;
-        var running = false;
         var reusable = false;
         try
         {
-            if (!await WaitUntilReady(worker, cancellationToken))
+            switch (await WaitUntilReady(worker, cancellationToken))
             {
-                return new Attempt(null, true, await worker.ExitReportAsync(cancellationToken));
+                case Readiness.Died:
+                    return new Attempt(null, true, await worker.ExitReportAsync(cancellationToken));
+                case Readiness.TooSlow:
+                    Console.Error.WriteLine($"[CodeQuest] A runner process was not ready after {_startUpLimit.TotalSeconds:F0} s (killed); the player was told the server is busy.");
+                    return new Attempt(new RuntimeError(PlayerMessages.ServerBusy, "The runner process was not ready in time.", null), false, null);
             }
 
             worker.ClearErrorText();
-            using var compileLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            compileLimit.CancelAfter(CompileLimit);
+            var cpuBefore = worker.CpuTime();
             var compiled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reading = OnItsOwnThread(() => ReadReply(worker.Output, compiled));
-            var sent = await OnItsOwnThread(() => worker.Send(request)).WaitAsync(compileLimit.Token);
-            await compiled.Task.WaitAsync(compileLimit.Token);
+            var sending = OnItsOwnThread(() => worker.Send(request));
+            if (!await FinishesInTime(Task.WhenAll(sending, compiled.Task), worker, cpuBefore, cancellationToken))
+            {
+                return new Attempt(new CodeRejected(PlayerMessages.SpellTooComplicated, null), false, null);
+            }
 
-            running = true;
+            var sent = await sending;
+
             using var runLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runLimit.CancelAfter(RunLimit);
             var reply = await reading.WaitAsync(runLimit.Token);
@@ -264,7 +276,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposa
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new Attempt(running ? new TimedOut() : new CodeRejected(PlayerMessages.SpellTooComplicated, null), false, null);
+            return new Attempt(new TimedOut(), false, null);
         }
         finally
         {
@@ -272,19 +284,40 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposa
         }
     }
 
-    // False when the runner died before it was ready; a runner that is not ready in StartUpLimit is an engine fault.
-    private static async Task<bool> WaitUntilReady(Worker worker, CancellationToken cancellationToken)
+    private enum Readiness { Ready, Died, TooSlow }
+
+    // A runner that dies before it is ready is broken (loud); one that is only slow to start is the server being too busy.
+    private async Task<Readiness> WaitUntilReady(Worker worker, CancellationToken cancellationToken)
     {
         using var startUp = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        startUp.CancelAfter(StartUpLimit);
+        startUp.CancelAfter(_startUpLimit);
         try
         {
-            return await worker.Ready.WaitAsync(startUp.Token);
+            return await worker.Ready.WaitAsync(startUp.Token) ? Readiness.Ready : Readiness.Died;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException($"The runner process was not ready after {StartUpLimit.TotalSeconds:F0} s.");
+            return Readiness.TooSlow;
         }
+    }
+
+    // Waits for the runner to finish reading the spell. The limit is the CPU time the runner uses meanwhile (sampled), with
+    // a wall-clock backstop; false when either ran out. A cancelled caller gets the cancellation.
+    private static async Task<bool> FinishesInTime(Task work, Worker worker, TimeSpan cpuBefore, CancellationToken cancellationToken)
+    {
+        var wall = Stopwatch.StartNew();
+        while (!work.IsCompleted)
+        {
+            await Task.WhenAny(work, Task.Delay(CompilePollInterval, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!work.IsCompleted && (worker.CpuTime() - cpuBefore > CompileCpuLimit || wall.Elapsed > CompileWallLimit))
+            {
+                return false;
+            }
+        }
+
+        await work;
+        return true;
     }
 
     private async Task Retire(Worker worker, bool reusable)
@@ -433,6 +466,20 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null) : IDisposa
             catch (IOException)
             {
                 return false;
+            }
+        }
+
+        // CPU time the runner process has used so far; zero once it is gone (nothing is left to limit then).
+        public TimeSpan CpuTime()
+        {
+            try
+            {
+                _process.Refresh();
+                return _process.TotalProcessorTime;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return TimeSpan.Zero;
             }
         }
 
