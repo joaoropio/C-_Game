@@ -107,7 +107,8 @@ public sealed class OutOfProcessRunnerTests : IDisposable
         var result = await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();");
 
         Assert.IsType<TimedOut>(result);
-        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(10));
+        // The 3 s limit counts CPU across every thread of the worker (JIT, GC), so wall time can be well under 3 s.
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(10));
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(_executor.LastWorkerId!.Value));
         await AssertTheNextRunStillPasses();
     }

@@ -14,19 +14,19 @@ public sealed class SoundToggleTests : BunitContext
         this.AddGameServices();
         var cut = Render<SoundToggle>();
         var button = cut.Find("button");
-        Assert.Equal("true", button.GetAttribute("aria-pressed"));
-        Assert.Equal("Som ligado", button.GetAttribute("aria-label"));
+        Assert.Equal("false", button.GetAttribute("aria-pressed"));
+        Assert.Equal("Som desligado", button.GetAttribute("aria-label"));
 
         await button.ClickAsync(new());
 
         Assert.Equal("off", this.LastSavedValue(TestContextExtensions.SoundKey));
-        Assert.Equal("false", cut.Find("button").GetAttribute("aria-pressed"));
+        Assert.Equal("true", cut.Find("button").GetAttribute("aria-pressed"));
         Assert.Equal("Som desligado", cut.Find("button").GetAttribute("aria-label"));
 
         await cut.Find("button").ClickAsync(new());
 
         Assert.Equal("on", this.LastSavedValue(TestContextExtensions.SoundKey));
-        Assert.Equal("true", cut.Find("button").GetAttribute("aria-pressed"));
+        Assert.Equal("false", cut.Find("button").GetAttribute("aria-pressed"));
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class SoundToggleTests : BunitContext
         var cut = Render<SoundToggle>();
 
         await cut.InvokeAsync(() => Services.GetRequiredService<UiText>().SetLanguageAsync(Language.En));
-        Assert.Equal("Sound on", cut.Find("button").GetAttribute("aria-label"));
+        Assert.Equal("Sound off", cut.Find("button").GetAttribute("aria-label"));
 
         await cut.Find("button").ClickAsync(new());
         Assert.Equal("Sound off", cut.Find("button").GetAttribute("aria-label"));

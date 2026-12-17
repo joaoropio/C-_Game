@@ -348,6 +348,10 @@ internal static class PlayerMessages
         "O feitiço gastou memória a mais: cria menos coisas, ou coisas mais pequenas.",
         "The spell used too much memory: create fewer or smaller things.");
 
+    public static readonly LocalizedText SpellTooBigToPrepare = new(
+        "O feitiço é grande demais para ser preparado: simplifica-o.",
+        "The spell is too big to prepare: simplify it.");
+
     public static readonly LocalizedText ResultTooBig = new(
         "O resultado é grande demais.",
         "The result is too big.");

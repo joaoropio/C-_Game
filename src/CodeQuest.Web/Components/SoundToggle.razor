@@ -2,7 +2,7 @@
 @inject SoundSettings Sound
 @inject UiText Ui
 
-<button type="button" class="sound-toggle" aria-pressed="@(Sound.Enabled ? "true" : "false")" aria-label="@Label" title="@Label"
+<button type="button" class="sound-toggle" aria-pressed="@(Sound.Enabled ? "false" : "true")" aria-label="@Label" title="@Label"
         @onclick="() => Sound.SetAsync(!Sound.Enabled)">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" />
@@ -18,7 +18,8 @@
 </button>
 
 @code {
-    private string Label => Ui[Sound.Enabled ? "sound.on" : "sound.off"];
+    // A fixed name: the button is "Sound off", pressed while the sound is muted (aria-pressed carries the state).
+    private string Label => Ui["sound.off"];
 
     protected override void OnInitialized()
     {

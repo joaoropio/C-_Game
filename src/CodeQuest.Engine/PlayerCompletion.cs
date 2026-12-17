@@ -140,6 +140,8 @@ internal static class PlayerCompletion
         {
             case INamespaceSymbol ns:
                 return model.LookupSymbols(position, ns);
+            case ITypeSymbol type when type.Name == RoslynCodeRunner.ValidationTypeName:
+                return [];
             case ITypeSymbol type:
                 return model.LookupStaticMembers(position, type);
         }
@@ -161,6 +163,7 @@ internal static class PlayerCompletion
             || symbol.Name.Length == 0
             || symbol.Name.StartsWith(EnginePrefix, StringComparison.Ordinal)
             || symbol.Name == RoslynCodeRunner.ValidationTypeName
+            || InsideValidation(symbol)
             || symbol.Name.Contains('<')
             || symbol.Name.Contains('.')
             || !model.IsAccessible(position, symbol)
@@ -171,6 +174,20 @@ internal static class PlayerCompletion
 
         // object.GetType() and the like: the call itself is allowed by the run check, but what it hands over is a forbidden type.
         return TypeOf(symbol) is not { } type || !ForbiddenApiChecker.IsForbidden(type);
+    }
+
+    // The members of the hidden validation, at any nesting level, are as hidden as the type.
+    private static bool InsideValidation(ISymbol symbol)
+    {
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (type.Name == RoslynCodeRunner.ValidationTypeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static ITypeSymbol? TypeOf(ISymbol symbol) => symbol switch

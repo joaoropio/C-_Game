@@ -263,7 +263,8 @@ public static class WorkerHost
         }
         catch (OutOfMemoryException)
         {
-            return new SpellStage(MemoryLimitReply, null);
+            // Reading the spell (precheck, compile, counting) never runs player code, so this is the compiler running short.
+            return new SpellStage(PrepareLimitReply, null);
         }
         catch (Exception exception)
         {
@@ -276,6 +277,8 @@ public static class WorkerHost
         PlayerMessages.UsedTooMuchMemory, new OutOfMemoryException().Message, null);
 
     private static readonly WorkerReply MemoryLimitReply = new(MemoryLimitResult, null, HitMemoryLimit: true);
+
+    private static readonly WorkerReply PrepareLimitReply = new(new CodeRejected(PlayerMessages.SpellTooBigToPrepare, null), null, HitMemoryLimit: true);
 
     private static SpellStage Answer(RunResult result) => new(new WorkerReply(result, null), null);
 

@@ -370,6 +370,7 @@ public class GameJourneyTests(GameServerFixture server)
             new PageWaitForFunctionOptions { Timeout = Timeout });
         await Expect(editor).ToBeFocusedAsync(new() { Timeout = Timeout });
     }
+
     [Fact]
     public async Task Editor_LeaveHint_IsVisibleAndDescribesTheTextarea()
     {
@@ -402,7 +403,7 @@ public class GameJourneyTests(GameServerFixture server)
             () => {
                 const active = document.activeElement;
                 const editor = document.querySelector('.monaco-editor');
-                return !editor.contains(active) && !!(editor.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
+                return active !== document.body && !editor.contains(active) && !!(editor.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
             }
             """);
         Assert.True(movedBefore);
@@ -461,15 +462,16 @@ public class GameJourneyTests(GameServerFixture server)
 
         await page.GotoAsync(server.BaseUrl);
         var toggle = page.Locator("button.sound-toggle");
-        await Expect(toggle).ToHaveAttributeAsync("aria-label", "Som ligado", new() { Timeout = Timeout });
-        await toggle.ClickAsync();
         await Expect(toggle).ToHaveAttributeAsync("aria-label", "Som desligado", new() { Timeout = Timeout });
         await Expect(toggle).ToHaveAttributeAsync("aria-pressed", "false");
+        await toggle.ClickAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-label", "Som desligado", new() { Timeout = Timeout });
+        await Expect(toggle).ToHaveAttributeAsync("aria-pressed", "true");
 
         await page.ReloadAsync();
 
         await Expect(page.Locator("button.sound-toggle")).ToHaveAttributeAsync("aria-label", "Som desligado", new() { Timeout = Timeout });
-        await Expect(page.Locator("button.sound-toggle")).ToHaveAttributeAsync("aria-pressed", "false");
+        await Expect(page.Locator("button.sound-toggle")).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
     [Fact]

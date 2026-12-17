@@ -207,7 +207,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         }
         finally
         {
-            await Retire(worker, reusable);
+            await Retire(worker, reusable, countsAsRun: false);
         }
     }
 
@@ -454,9 +454,13 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         return true;
     }
 
-    private async Task Retire(Worker worker, bool reusable)
+    private async Task Retire(Worker worker, bool reusable, bool countsAsRun = true)
     {
-        worker.Runs++;
+        if (countsAsRun)
+        {
+            worker.Runs++;
+        }
+
         lock (_gate)
         {
             if (reusable && !_disposed && worker.Runs < MaxRunsPerWorker && _pool.Count < PoolSize)

@@ -115,6 +115,11 @@ public class CompletionTests
         }
     }
 
+    // The hidden validation is never shown, nor are its members after a typed "Validation.".
+    [Fact]
+    public void AfterTheValidationName_OffersNothingFromIt() =>
+        Assert.Empty(Complete("Validation.|"));
+
     [Fact]
     public void NeverOffersTheMembersTheRunWouldReject()
     {
@@ -316,6 +321,22 @@ public class CompletionTests
         Assert.All(executor.WorkerIds, id => Assert.Contains(id, ids));
     }
 
+    // Completions run no player code, so they never count toward the 50-run recycle.
+    [Fact]
+    public async Task ThroughRunner_MoreCompletionsThanMaxRuns_DoNotRecycleTheRunner()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
+        var ids = executor.WorkerIds.Order().ToList();
+
+        for (var i = 0; i < 120; i++)
+        {
+            await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+        }
+
+        Assert.Equal(ids, executor.WorkerIds.Order().ToList());
+    }
+
     [Fact]
     public async Task ThroughRunner_CompletionsInALoop_ARunStillPasses()
     {
@@ -327,6 +348,7 @@ public class CompletionTests
             while (!stop.IsCancellationRequested)
             {
                 await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+                await Task.Delay(10);
             }
         });
 
