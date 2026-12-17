@@ -32,6 +32,9 @@ internal static class RuntimeErrorExplainer
         return Explain(cause, playerLineOffset, playerLineCount, typeInitialization);
     }
 
+    // True when the run hit the heap limit, however deeply the exception is wrapped.
+    public static bool IsOutOfMemory(Exception exception) => ChainOf(exception).Any(inner => inner is OutOfMemoryException);
+
     // The result when the guard tripped but the validation carried on (it caught the exception), else null.
     public static RunResult? AfterTrip(int trip, int? line = null) => trip switch
     {

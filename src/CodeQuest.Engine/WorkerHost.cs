@@ -159,7 +159,6 @@ public static class WorkerHost
 
             // A dedicated thread with the default stack, so the player's stack budget is the same on every run.
             var reply = stage.Spell is { } spell ? OnItsOwnThread(() => Execute(spell), 0) : stage.Reply!;
-            var hitMemoryLimit = IsMemoryLimitReply(reply);
             try
             {
                 WorkerProtocol.WriteReply(output, reply);
@@ -167,14 +166,14 @@ public static class WorkerHost
             catch (OutOfMemoryException)
             {
                 // Even the reply did not fit under the heap limit: the player still gets the explanation.
-                hitMemoryLimit = true;
-                WorkerProtocol.WriteReply(output, MemoryLimitReply);
+                reply = MemoryLimitReply;
+                WorkerProtocol.WriteReply(output, reply);
             }
 
-            if (hitMemoryLimit)
+            if (reply.HitMemoryLimit)
             {
                 // The heap of a worker that ran into its limit is damaged, so it is never reused; the server starts another.
-                return 0;
+                break;
             }
         }
 
@@ -235,7 +234,7 @@ public static class WorkerHost
         }
         catch (OutOfMemoryException)
         {
-            return Answer(MemoryLimitResult);
+            return new SpellStage(MemoryLimitReply, null);
         }
         catch (Exception exception)
         {
@@ -247,10 +246,7 @@ public static class WorkerHost
     private static readonly RunResult MemoryLimitResult = new RuntimeError(
         PlayerMessages.UsedTooMuchMemory, new OutOfMemoryException().Message, null);
 
-    private static readonly WorkerReply MemoryLimitReply = new(MemoryLimitResult, null);
-
-    private static bool IsMemoryLimitReply(WorkerReply reply) =>
-        reply.Result is RuntimeError error && error.Explanation == PlayerMessages.UsedTooMuchMemory;
+    private static readonly WorkerReply MemoryLimitReply = new(MemoryLimitResult, null, HitMemoryLimit: true);
 
     private static SpellStage Answer(RunResult result) => new(new WorkerReply(result, null), null);
 
@@ -258,7 +254,8 @@ public static class WorkerHost
     {
         try
         {
-            return new WorkerReply(PlayerExecutor.Execute(spell), null);
+            var result = PlayerExecutor.Execute(spell, out var hitMemoryLimit);
+            return new WorkerReply(result, null, hitMemoryLimit);
         }
         catch (OutOfMemoryException)
         {

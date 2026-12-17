@@ -5,7 +5,8 @@ using CodeQuest.Core.Running;
 namespace CodeQuest.Engine;
 
 // What the runner sends back on stdout, as JSON: the result, or the message of an engine/content bug (kept loud).
-internal sealed record WorkerReply(RunResult? Result, string? EngineError);
+// HitMemoryLimit: the run ended in an OutOfMemoryException, so this runner is about to exit and must never be reused.
+internal sealed record WorkerReply(RunResult? Result, string? EngineError, bool HitMemoryLimit = false);
 
 // The server sends the runner only the player's text and the level's data (a RunRequest), as one frame on stdin.
 // The runner answers with two marker bytes and one frame on stdout; a frame is a 4-byte length and then JSON.

@@ -12,15 +12,17 @@ internal static class PlayerExecutor
 {
     private const int MaxShownLength = 10_000;
 
-    public static RunResult Execute(CompiledSpell spell)
+    // hitMemoryLimit: the run ended in an OutOfMemoryException; the caller must not reuse this process.
+    public static RunResult Execute(CompiledSpell spell, out bool hitMemoryLimit)
     {
+        hitMemoryLimit = false;
         var context = new PlayerLoadContext();
         try
         {
             using var assemblyStream = new MemoryStream(spell.Assembly);
             using var pdbStream = new MemoryStream(spell.Pdb);
             var run = FindValidationMethod(context.LoadFromStream(assemblyStream, pdbStream));
-            return RunValidation(run, spell);
+            return RunValidation(run, spell, out hitMemoryLimit);
         }
         catch (Exception exception) when (exception is ReflectionTypeLoadException or TypeLoadException or BadImageFormatException)
         {
@@ -34,8 +36,9 @@ internal static class PlayerExecutor
         }
     }
 
-    private static RunResult RunValidation(MethodInfo run, CompiledSpell spell)
+    private static RunResult RunValidation(MethodInfo run, CompiledSpell spell, out bool hitMemoryLimit)
     {
+        hitMemoryLimit = false;
         try
         {
             var results = (IEnumerable<(string Case, string Expected, string Actual)>)run.Invoke(null, null)!;
@@ -51,6 +54,7 @@ internal static class PlayerExecutor
         }
         catch (Exception exception)
         {
+            hitMemoryLimit = RuntimeErrorExplainer.IsOutOfMemory(exception);
             return RuntimeErrorExplainer.Classify(exception, spell.PlayerLineOffset, spell.PlayerLineCount, TripKind(run));
         }
     }

@@ -281,7 +281,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
 
             var answer = reply.Body is null ? null : WorkerProtocol.ReadReply(reply.Body)
                 ?? throw new InvalidOperationException($"The runner process sent a reply that could not be read: {worker.ErrorText}");
-            reusable = answer is { Result: not null } && worker.PrivateBytes() < MaxPrivateBytesToReuse;
+            reusable = answer is { Result: not null, HitMemoryLimit: false } && worker.PrivateBytes() < MaxPrivateBytesToReuse;
             return new Attempt(ToResult(answer), false, null);
         }
         finally
