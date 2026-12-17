@@ -9,6 +9,7 @@ using CodeQuest.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace CodeQuest.Tests.Web;
 
@@ -20,6 +21,8 @@ public sealed class LevelPageTests : BunitContext
     private readonly GameContent content = TestContextExtensions.LoadContent();
     private readonly FakeRunner runner = new();
     private readonly BunitJSModuleInterop editor;
+    private readonly BunitJSModuleInterop tabKeysModule;
+    private readonly JSRuntimeInvocationHandler trapTabKeys;
     private PlayerProgress progress = new();
 
     public LevelPageTests()
@@ -33,7 +36,9 @@ public sealed class LevelPageTests : BunitContext
         editor.SetupVoid("insert", _ => true).SetVoidResult();
         editor.SetupVoid("setErrors", _ => true).SetVoidResult();
         editor.SetupVoid("dispose", _ => true).SetVoidResult();
-        JSInterop.SetupModule("./Components/Pages/LevelPage.razor.js").SetupVoid("trapTabKeys", _ => true).SetVoidResult();
+        tabKeysModule = JSInterop.SetupModule("./Components/Pages/LevelPage.razor.js");
+        trapTabKeys = tabKeysModule.SetupVoid("trapTabKeys", _ => true);
+        trapTabKeys.SetVoidResult();
     }
 
     private Level First => content.Levels[0];
@@ -519,6 +524,36 @@ public sealed class LevelPageTests : BunitContext
         Assert.Equal(expected, tabs.ToList().FindIndex(tab => tab.GetAttribute("aria-selected") == "true"));
         Assert.Equal("0", tabs[expected].GetAttribute("tabindex"));
         Assert.Contains(JSInterop.Invocations, call => call.Identifier == FocusCall);
+    }
+
+    [Fact]
+    public async Task Tabs_TrapIsInstalledOnTheTablist()
+    {
+        var cut = await RenderLevelAsync(First);
+
+        cut.WaitForAssertion(() => tabKeysModule.VerifyInvoke("trapTabKeys"));
+    }
+
+    [Fact]
+    public async Task Tabs_WhenTheTrapModuleFails_PageStillWorks()
+    {
+        trapTabKeys.SetException(new JSException("boom"));
+
+        var cut = await RenderLevelAsync(First);
+        await cut.FindAll("[role=tab]")[0].KeyDownAsync(new KeyboardEventArgs { Key = "End" });
+
+        cut.WaitForAssertion(() => tabKeysModule.VerifyInvoke("trapTabKeys"));
+        Assert.Equal("true", cut.FindAll("[role=tab]")[2].GetAttribute("aria-selected"));
+    }
+
+    [Fact]
+    public async Task Tabs_ModifierChordsDoNotMoveSelection()
+    {
+        var cut = await RenderLevelAsync(First);
+
+        await cut.FindAll("[role=tab]")[0].KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight", AltKey = true });
+
+        Assert.Equal("true", cut.FindAll("[role=tab]")[0].GetAttribute("aria-selected"));
     }
 
     [Fact]
