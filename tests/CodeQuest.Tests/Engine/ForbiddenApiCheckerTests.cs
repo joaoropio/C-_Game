@@ -169,4 +169,30 @@ public class ForbiddenApiCheckerTests
         Assert.Equal($"stackalloc não é permitido nesta masmorra (linha {rejected.Line}).", rejected.Reason.Pt);
         Assert.Equal($"stackalloc is not allowed in this dungeon (line {rejected.Line}).", rejected.Reason.En);
     }
+
+    // Lazy<T> and Lazy<T, TMetadata> are one hole: forbidden whatever the number of type arguments.
+    [Theory]
+    [InlineData("var l = new Lazy<int>(() => 1);")]
+    [InlineData("var l = new Lazy<object, int>(() => new object(), 1);")]
+    [InlineData("Lazy<object, int>? l = null;")]
+    public void Check_LazyOfAnyArity_Rejected(string playerCode) => AssertRejected(playerCode, "System.Lazy");
+
+    // The interface route: a type that derives from Lazy<T, TMetadata> and reaches its Value through its own interface.
+    [Fact]
+    public void Check_TypeDerivedFromLazyWithMetadata_ReachedThroughAnInterface_Rejected()
+    {
+        const string source = """
+            interface IV { object Value { get; } }
+            class M : Lazy<object, int>, IV { public M() : base(() => new object(), 1) { } }
+            static class S { static object F(M m) => ((IV)m).Value; }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var usings = CSharpSyntaxTree.ParseText(PlayerCompiler.ImplicitUsingsSource);
+        var compilation = CSharpCompilation.Create("LazyRoute", [tree, usings], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var rejected = ForbiddenApiChecker.Check(compilation.GetSemanticModel(tree), tree.GetRoot(), 0, source.Split('\n').Length);
+
+        Assert.NotNull(rejected);
+        Assert.Contains("System.Lazy", rejected.Reason.En);
+    }
 }

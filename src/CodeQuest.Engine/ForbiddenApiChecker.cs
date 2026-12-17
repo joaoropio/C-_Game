@@ -39,6 +39,9 @@ internal static class ForbiddenApiChecker
         "System.NewsStyleUriParser",
     ];
 
+    // Forbidden whatever the number of type arguments: Lazy<T> and Lazy<T, TMetadata> are the same hole.
+    private static readonly HashSet<string> ForbiddenTypeNames = ForbiddenTypes.Select(name => name.Split('<')[0]).ToHashSet();
+
     // The runner process is reused for the next player, so nothing that registers or keeps process-wide state is allowed:
     // the console streams, handlers and encodings, encoding providers, URI parsers (UriParser.Register is permanent) and
     // the string intern pool.
@@ -103,13 +106,6 @@ internal static class ForbiddenApiChecker
     // The one rule behind both the run check and the editor's suggestions: a symbol the player may not use.
     internal static bool IsForbidden(ISymbol symbol) => !IsAllowed(symbol);
 
-    // A forbidden type under any arity (Lazy<T> is forbidden, Lazy<T, TMetadata> is not): the editor does not suggest either.
-    internal static bool SharesNameWithForbiddenType(INamedTypeSymbol type)
-    {
-        var name = type.ContainingNamespace is { IsGlobalNamespace: false } ns ? $"{ns.ToDisplayString()}.{type.Name}" : type.Name;
-        return ForbiddenTypes.Any(forbidden => forbidden.Split('<')[0] == name);
-    }
-
     private static bool IsAllowed(ISymbol symbol)
     {
         if (symbol is ITypeSymbol { TypeKind: TypeKind.Dynamic })
@@ -142,13 +138,16 @@ internal static class ForbiddenApiChecker
             || (allowPrefixes && allowed.StartsWith(name + ".", StringComparison.Ordinal)));
     }
 
+    private static string NameWithoutArity(ITypeSymbol type) =>
+        type.ContainingNamespace is { IsGlobalNamespace: false } ns ? $"{ns.ToDisplayString()}.{type.Name}" : type.Name;
+
     private static bool IsForbiddenMember(ISymbol symbol)
     {
         var type = symbol as ITypeSymbol ?? symbol.ContainingType;
         while (type is not null)
         {
             var typeName = type.OriginalDefinition.ToDisplayString();
-            if (ForbiddenTypes.Contains(typeName))
+            if (type.ContainingType is null && ForbiddenTypeNames.Contains(NameWithoutArity(type)))
             {
                 return true;
             }

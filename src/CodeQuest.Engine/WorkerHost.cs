@@ -210,12 +210,24 @@ public static class WorkerHost
         }
 
         // The first suggestion of a level must not pay for JIT-compiling Roslyn's completion paths either (its 2 s of CPU).
+        // A failure here counts like a failed warm-up spell and never stops the runner from serving runs.
         var warmUp = WarmUpRequests[0];
-        failed += OnItsOwnThread(
-            () => PlayerCompletion.Complete(new CompletionRequest(warmUp.Template, "var xs = new List<int>();\nxs.", warmUp.ValidationSource, warmUp.World, 2, 4)),
-            CompileStackBytes).Count > 0 ? 0 : 1;
+        failed += OnItsOwnThread(() => WarmUpCompletion(warmUp), CompileStackBytes) ? 0 : 1;
 
         return failed;
+    }
+
+    // True when the suggestion came back with items; an exception is caught on this thread (it would end the process otherwise).
+    private static bool WarmUpCompletion(RunRequest warmUp)
+    {
+        try
+        {
+            return PlayerCompletion.Complete(new CompletionRequest(warmUp.Template, "var xs = new List<int>();\nxs.", warmUp.ValidationSource, warmUp.World, 2, 4)).Count > 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private sealed record SpellStage(WorkerReply? Reply, CompiledSpell? Spell);

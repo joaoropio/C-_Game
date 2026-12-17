@@ -123,6 +123,81 @@ public class CompletionTests
         Assert.DoesNotContain(Complete("var s = \"a\";\ns.|"), item => item.Label == "GetType");
     }
 
+    // Asserted on lists narrowed by a prefix (and on a member list), so the names are absent because they are filtered out, not cut.
+    [Theory]
+    [InlineData("Va|", "Validation")]
+    [InlineData("Env|", "Environment")]
+    [InlineData("G|", "GC")]
+    [InlineData("App|", "AppContext")]
+    [InlineData("App|", "AppDomain")]
+    [InlineData("Ty|", "Type")]
+    [InlineData("La|", "Lazy")]
+    [InlineData("Ac|", "Activator")]
+    [InlineData("Del|", "Delegate")]
+    [InlineData("__|", "__LoopGuard")]
+    [InlineData("__|", "__guard0")]
+    public void NeverOffersForbiddenNames_WhenTheListIsNarrowed(string code, string forbidden) =>
+        Assert.DoesNotContain(Complete(code, world: 4), item => item.Label == forbidden);
+
+    [Fact]
+    public void NeverOffersForbiddenNamespacesAndTypesAfterSystemDot()
+    {
+        var names = Complete("System.|", world: 4).Select(item => item.Label).ToList();
+
+        Assert.True(names.Count < PlayerCompletion.MaxItems, "the list must be whole for this test to mean anything");
+        Assert.All(new[] { "Environment", "GC", "Type", "Lazy", "Activator", "AppContext", "IO", "Threading", "Reflection" }, forbidden => Assert.DoesNotContain(forbidden, names));
+    }
+
+    [Fact]
+    public void ThePlayersOwnTypeIsOfferedAtStatementStart_EvenWithMoreThanTheCapInTheLibrary()
+    {
+        var items = Complete("class Zzz { }\n|", world: 3, template: FileTemplate);
+
+        Assert.Equal(CompletionKind.Type, Single(items, "Zzz").Kind);
+    }
+
+    [Fact]
+    public void APrefixNarrowsTheListBeforeTheCap()
+    {
+        var items = Complete("class Zzz { }\nclass Zebra { }\nZz|", world: 3, template: FileTemplate);
+
+        Assert.Equal("Zzz", Assert.Single(items).Label);
+    }
+
+    [Fact]
+    public void AnEmptyPrefixDoesNotFilter() =>
+        Assert.True(Complete("|").Count > 100);
+
+    [Fact]
+    public void AfterQuestionDot_OffersTheMembersOfTheUnderlyingType()
+    {
+        var items = Complete("string? s = null;\nvar n = s?.|", world: 4);
+
+        Assert.Contains(items, item => item.Label == "Length");
+        var nullable = Complete("int? n = 3;\nvar t = n?.|", world: 4);
+        Assert.Contains(nullable, item => item.Label == "ToString");
+        Assert.DoesNotContain(nullable, item => item.Label == "HasValue");
+    }
+
+    [Fact]
+    public void AfterAnEnumDot_OffersItsMembers()
+    {
+        var items = Complete("enum Element { Fire, Water }\nclass T { void Go() { var e = Element.| } }", world: 3, template: FileTemplate);
+
+        Assert.Equal(CompletionKind.EnumMember, Single(items, "Fire").Kind);
+        Assert.Equal(CompletionKind.EnumMember, Single(items, "Water").Kind);
+    }
+
+    [Fact]
+    public void TypeDeclarationKeywords_AreOfferedFromWorldThree()
+    {
+        string[] typeKeywords = ["class", "struct", "interface", "enum", "abstract", "virtual", "override", "sealed"];
+
+        Assert.DoesNotContain(Complete("|", world: 1), item => typeKeywords.Contains(item.Label));
+        Assert.DoesNotContain(Complete("|", world: 2, template: "public static partial class Spell\n{\n    // {{PLAYER_CODE}}\n}"), item => typeKeywords.Contains(item.Label));
+        Assert.All(typeKeywords, word => Assert.Contains(Complete("|", world: 3, template: FileTemplate), item => item.Label == word));
+    }
+
     [Fact]
     public void WorldThreeFile_OffersPlayersOwnMembers()
     {
@@ -173,23 +248,107 @@ public class CompletionTests
     public void NothingToSayAfterAnUnknownExpression_IsEmpty() =>
         Assert.Empty(Complete("nothingLikeThis.|"));
 
+    // A runner pool that is full: one run starts the refill, and the test waits for it. Completions only borrow warm runners.
+    private static async Task<RoslynCodeRunner> WarmRunnerAsync(OutOfProcessExecutor executor)
+    {
+        var runner = new RoslynCodeRunner(executor);
+        Assert.IsType<Passed>(await runner.RunAsync(new RunRequest(FileTemplate, "class A { int x = 1; }", Validation, 4), Language.En, CancellationToken.None));
+        await executor.WaitUntilPoolIsWarmAsync();
+        return runner;
+    }
+
+    private static Task<RunResult> RunAgain(RoslynCodeRunner runner) =>
+        runner.RunAsync(new RunRequest(FileTemplate, "class A { int x = 1; }", Validation, 4), Language.En, CancellationToken.None);
+
     [Fact]
     public async Task ThroughRunner_ReturnsItems()
     {
         using var executor = new OutOfProcessExecutor();
-        var runner = new RoslynCodeRunner(executor);
+        var runner = await WarmRunnerAsync(executor);
 
         var items = await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
 
         Assert.Contains(items, item => item.Label == "Add" && item.Kind == CompletionKind.Method);
     }
 
-    // The 20,000-character nested-interpolation spell of the compile-runaway tests, with the cursor in the middle of it.
+    // A keystroke never starts a process: with no warm runner to spare the answer is empty at once.
     [Fact]
-    public async Task ThroughRunner_MaliciousSpell_ReturnsEmptyAndServerStaysHealthy()
+    public async Task ThroughRunner_NoWarmRunnerToSpare_AnswersEmptyAtOnceAndStartsNothing()
     {
         using var executor = new OutOfProcessExecutor();
         var runner = new RoslynCodeRunner(executor);
+        var watch = Stopwatch.StartNew();
+
+        var items = await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+
+        Assert.Empty(items);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"took {watch.Elapsed}");
+        Assert.Empty(executor.WorkerIds);
+    }
+
+    [Fact]
+    public async Task ThroughRunner_OnlyOneWarmRunner_IsLeftForTheRuns()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
+        var ids = executor.WorkerIds.ToList();
+
+        // Two at once: the second finds one runner left (kept for runs), so it answers empty at once and starts nothing.
+        var first = runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+        var second = await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+        await first;
+
+        Assert.Empty(second);
+        Assert.All(executor.WorkerIds, id => Assert.Contains(id, ids));
+    }
+
+    [Fact]
+    public async Task ThroughRunner_CompletionsInALoop_ARunStillPasses()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
+        using var stop = new CancellationTokenSource();
+        var typing = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+            }
+        });
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.IsType<Passed>(await RunAgain(runner));
+        }
+
+        await stop.CancelAsync();
+        await typing;
+    }
+
+    // A runner that answered a completion goes back to the pool and serves the next runs correctly.
+    [Fact]
+    public async Task ThroughRunner_RunnerReusedAfterACompletion_ServesRunsCorrectly()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var items = await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+            Assert.NotEmpty(items);
+            Assert.Contains(executor.LastCompletionWorkerId!.Value, executor.WorkerIds);
+            Assert.IsType<Passed>(await RunAgain(runner));
+            await executor.WaitUntilPoolIsWarmAsync();
+        }
+    }
+
+    // The 20,000-character nested-interpolation spell of the compile-runaway tests, with the cursor in the middle of it.
+    // The runner is warm first, so the 12 s are the completion's, not a cold start's.
+    [Fact]
+    public async Task ThroughRunner_MaliciousSpell_ReturnsEmptyRetiresTheRunnerAndServerStaysHealthy()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
         const int depth = 3990;
         var spell = "class A { string x = " + Repeat("$\"{", depth / 2) + "|" + Repeat("$\"{", depth - depth / 2) + "1" + Repeat("}\"", depth) + "; }";
         var watch = Stopwatch.StartNew();
@@ -198,8 +357,8 @@ public class CompletionTests
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(12), $"took {watch.Elapsed}");
         Assert.Empty(items);
-        var next = await runner.RunAsync(new RunRequest(FileTemplate, "class A { int x = 1; }", Validation, 4), Language.En, CancellationToken.None);
-        Assert.IsType<Passed>(next);
+        Assert.DoesNotContain(executor.LastCompletionWorkerId!.Value, executor.WorkerIds);
+        Assert.IsType<Passed>(await RunAgain(runner));
     }
 
     [Fact]
@@ -210,6 +369,7 @@ public class CompletionTests
         var request = At(MethodTemplate, "|") with { PlayerCode = new string('a', PlayerCodePrecheck.MaxLength + 1) };
 
         Assert.Empty(await runner.CompleteAsync(request, CancellationToken.None));
+        Assert.Empty(executor.WorkerIds);
     }
 
     [Fact]
