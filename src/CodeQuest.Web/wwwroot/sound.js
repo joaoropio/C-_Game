@@ -20,6 +20,7 @@ function audio() {
         }
 
         context = new Constructor();
+        context.addEventListener?.("statechange", onStateChange);
     }
 
     if (context.state === "suspended") {
@@ -71,22 +72,28 @@ export function unlock() {
         audio();
     }
 
-    if (context !== null) {
-        if (context.state === "running") {
-            release();
-        } else {
-            context.addEventListener?.("statechange", () => {
-                if (context.state === "running") {
-                    release();
-                }
-            }, { once: true });
-        }
+    if (context !== null && context.state === "running") {
+        release();
     }
 }
 
-for (const type of gestures) {
-    document.addEventListener(type, unlock, { capture: true });
+// The one handler, added once with the context: running ends the gesture listening, and leaving running
+// (iOS interrupts audio for a call or a tab switch) starts it again.
+function onStateChange() {
+    if (context.state === "running") {
+        release();
+    } else {
+        arm();
+    }
 }
+
+function arm() {
+    for (const type of gestures) {
+        document.addEventListener(type, unlock, { capture: true });
+    }
+}
+
+arm();
 
 export function play(name) {
     const sound = sounds[name];

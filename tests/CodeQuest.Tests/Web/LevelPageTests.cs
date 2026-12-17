@@ -1023,10 +1023,13 @@ public sealed class LevelPageTests : BunitContext
     [Fact]
     public async Task Run_Passed_WhenSoundModuleFails_PageStillWorks()
     {
+        soundModule.SetupVoid("play", _ => true).SetException(new JSException("no audio"));
         var cut = await RenderLevelAsync(First);
 
         await RunAsync(cut, new Passed(1, []));
 
+        await PlayedSoundsAsync(1);
+        Assert.Equal("pass", PlayedSounds()[0]);
         Assert.NotEmpty(cut.FindAll(".victory"));
     }
 
