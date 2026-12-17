@@ -51,6 +51,25 @@ const sounds = {
     star: (ctx, now) => tone(ctx, "triangle", 1318.5, now, 0.12, 0.12),
 };
 
+// Safari only starts or resumes audio inside a user gesture, so the first gesture creates the context.
+// The listeners stay until a context exists: with sound off the gesture does nothing, and a later switch-on still gets one.
+export function unlock() {
+    if (context === null && soundOn()) {
+        audio();
+    }
+
+    if (context !== null) {
+        for (const type of gestures) {
+            document.removeEventListener(type, unlock, true);
+        }
+    }
+}
+
+const gestures = ["pointerdown", "keydown"];
+for (const type of gestures) {
+    document.addEventListener(type, unlock, { capture: true });
+}
+
 export function play(name) {
     const sound = sounds[name];
     if (!sound || !soundOn()) {

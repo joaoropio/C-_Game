@@ -998,7 +998,7 @@ public sealed class LevelPageTests : BunitContext
         await RunAsync(cut, new ServerBusy());
         await Task.Delay(300);
 
-        Assert.DoesNotContain(JSInterop.Invocations, call => call.Identifier == "play");
+        Assert.Empty(soundModule.Invocations);
         Assert.Empty(PlayedSounds());
     }
 
@@ -1019,7 +1019,7 @@ public sealed class LevelPageTests : BunitContext
     {
         await RenderLevelAsync(First);
 
-        Assert.DoesNotContain(JSInterop.Invocations, call => call.Identifier == "play");
+        Assert.Empty(soundModule.Invocations);
     }
 
     [Fact]

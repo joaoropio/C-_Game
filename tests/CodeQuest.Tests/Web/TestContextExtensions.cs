@@ -23,6 +23,7 @@ internal static class TestContextExtensions
         context.Services.AddCodeRunner();
         context.Services.AddScoped<UiText>();
         context.Services.AddScoped<SoundSettings>();
+        context.JSInterop.SetupModule("./sound.js").SetupVoid("play", _ => true).SetVoidResult();
         context.Services.AddScoped<ProgressStore>();
     }
 

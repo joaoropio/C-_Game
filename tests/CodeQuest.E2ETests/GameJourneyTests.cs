@@ -473,7 +473,7 @@ public class GameJourneyTests(GameServerFixture server)
     }
 
     [Fact]
-    public async Task Sound_NothingPlaysOnLoad_OnlyAfterARun()
+    public async Task Sound_NothingStartsBeforeAGesture()
     {
         await using var context = await server.Browser.NewContextAsync();
         var page = await context.NewPageAsync();
@@ -494,11 +494,14 @@ public class GameJourneyTests(GameServerFixture server)
 
         Assert.Equal(0, await page.EvaluateAsync<int>("window.__audioContexts"));
 
+        await page.Locator("h1").ClickAsync();
+        await page.WaitForFunctionAsync("() => window.__audioContexts === 1", null, new PageWaitForFunctionOptions { Timeout = Timeout });
+
         await TypeCodeAsync(page, Level1Solution);
         await RunAsync(page);
         await Expect(page.Locator(".victory")).ToBeInViewportAsync(new() { Timeout = Timeout });
 
-        await page.WaitForFunctionAsync("() => window.__audioContexts === 1", null, new PageWaitForFunctionOptions { Timeout = Timeout });
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.__audioContexts"));
     }
 
     private async Task OpenLevelAsync(IPage page, string levelId)

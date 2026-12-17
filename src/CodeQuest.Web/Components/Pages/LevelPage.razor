@@ -289,9 +289,9 @@
             {
                 result = outcome;
                 await ApplyResultAsync(current, progress, activeEditor, outcome);
-                _ = PlayResultSoundsAsync(current.Id, outcome, earnedStars ?? 0);
                 if (!cancellation.IsCancellationRequested)
                 {
+                    _ = PlayResultSoundsAsync(current.Id, outcome, earnedStars ?? 0);
                     focusVictoryPending = outcome is Passed;
                     focusResultPending = outcome is not Passed;
                 }
