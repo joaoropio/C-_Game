@@ -240,24 +240,60 @@ public class GameJourneyTests(GameServerFixture server)
     }
 
     [Fact]
-    public async Task CtrlSpace_ShowsNoSuggestions()
+    public async Task Editor_TypingDotAfterAList_ShowsListMembers()
     {
         await using var context = await server.Browser.NewContextAsync();
         var page = await context.NewPageAsync();
 
-        var suggestWidget = page.Locator(".suggest-widget.visible");
+        await context.AddInitScriptAsync(
+            "localStorage.setItem('cq.progress', JSON.stringify({ version: 1, levels: { '09-exceptions': { completed: true, stars: 1 } }, viewedPages: [] }))");
+        await OpenLevelAsync(page, "10-lists");
+        await TypeCodeAsync(page, "static int Total = new List<int>()");
+        await page.Keyboard.TypeAsync(".");
+
+        await Expect(page.Locator(".suggest-widget.visible")).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await Expect(page.Locator(".suggest-widget.visible .monaco-list-row", new() { HasText = "Add" }).First)
+            .ToBeVisibleAsync(new() { Timeout = Timeout });
+    }
+
+    [Fact]
+    public async Task Editor_TypingThenRunningAtOnce_StillPasses()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
 
         await OpenLevelAsync(page, "01-variables");
-        await TypeCodeAsync(page, "Console\nCon");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.PressAsync("Delete");
+        await page.Keyboard.TypeAsync(Level1Solution, new() { Delay = 5 });
+        await RunAsync(page);
+
+        await Expect(page.Locator(".victory[role=dialog]")).ToBeVisibleAsync(new() { Timeout = Timeout });
+    }
+
+    [Fact]
+    public async Task Editor_SuggestionsOpenThenEscapeThenTab_StillIndents()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.PressAsync("Delete");
+        await page.Keyboard.TypeAsync("Con");
         await page.Keyboard.PressAsync("Control+Space");
+        await Expect(page.Locator(".suggest-widget.visible")).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.Locator(".suggest-widget.visible")).ToHaveCountAsync(0, new() { Timeout = Timeout });
+        await page.Keyboard.PressAsync("Tab");
 
-        // Negative check: the widget gets a 500 ms window to show up and must not.
-        await Assert.ThrowsAsync<PlaywrightException>(
-            () => Expect(suggestWidget).ToBeVisibleAsync(new() { Timeout = 500 }));
-
-        // Positive control: the same selector does catch a suggest widget when one is opened programmatically.
-        await page.EvaluateAsync("monaco.editor.getEditors()[0].trigger('test', 'editor.action.triggerSuggest', {})");
-        await Expect(suggestWidget).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await page.WaitForFunctionAsync(
+            "() => monaco.editor.getEditors()[0].getValue() === 'Con '",
+            null,
+            new PageWaitForFunctionOptions { Timeout = Timeout });
+        await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Editor content" })).ToBeFocusedAsync(new() { Timeout = Timeout });
     }
 
     [Fact]

@@ -21,6 +21,9 @@ public sealed class RoslynCodeRunner : ICodeRunner, ICodeCompleter
 
     internal int? LastWorkerId => _executor.LastWorkerId;
 
+    // Starts the warm runners in the background (call once at start-up), so suggestions work before the first run.
+    public void WarmUp() => _executor.WarmUp();
+
     public async Task<RunResult> RunAsync(RunRequest request, Language language, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

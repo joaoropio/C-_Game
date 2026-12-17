@@ -21,7 +21,9 @@ internal static class TestContextExtensions
     public static void AddGameServicesWithoutStorage(this BunitContext context)
     {
         context.Services.AddSingleton(LoadContent());
-        context.Services.AddSingleton<ICodeRunner, RoslynCodeRunner>();
+        context.Services.AddSingleton<RoslynCodeRunner>();
+        context.Services.AddSingleton<ICodeRunner>(services => services.GetRequiredService<RoslynCodeRunner>());
+        context.Services.AddSingleton<ICodeCompleter>(services => services.GetRequiredService<RoslynCodeRunner>());
         context.Services.AddScoped<UiText>();
         context.Services.AddScoped<ProgressStore>();
     }

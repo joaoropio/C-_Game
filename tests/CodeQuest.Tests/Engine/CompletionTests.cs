@@ -286,6 +286,20 @@ public class CompletionTests
         Assert.Empty(executor.WorkerIds);
     }
 
+    // The server warms the pool at start-up, so the first keystroke of the first player already gets suggestions.
+    [Fact]
+    public async Task ThroughRunner_AfterWarmUp_SuggestsBeforeAnyRun()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+
+        runner.WarmUp();
+        await executor.WaitUntilPoolIsWarmAsync();
+        var items = await runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), CancellationToken.None);
+
+        Assert.Contains(items, item => item.Label == "Add" && item.Kind == CompletionKind.Method);
+    }
+
     [Fact]
     public async Task ThroughRunner_OnlyOneWarmRunner_IsLeftForTheRuns()
     {

@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime Js
 @inject UiText Ui
+@inject ICodeCompleter Completer
 
 <div class="code-editor-root">
     <div class="code-editor" @ref="host"></div>
@@ -21,10 +22,39 @@
     private int? editorId;
     private bool loadFailed;
     private bool disposed;
+    private DotNetObjectReference<CodeEditor>? self;
+    private CancellationTokenSource? completionCancellation;
     private readonly string hintId = $"code-editor-hint-{Guid.NewGuid():N}";
 
     [Parameter]
     public string InitialCode { get; set; } = "";
+
+    // The level's data the completion needs; without it (for example an editor outside a level) there are no suggestions.
+    [Parameter]
+    public CompletionContext? Completion { get; set; }
+
+    // Called by the editor while the player types. A newer call cancels the older one; a cancelled call answers with nothing.
+    [JSInvokable]
+    public async Task<CompletionItem[]> CompleteAsync(string code, int line, int column)
+    {
+        if (Completion is not { } context)
+        {
+            return [];
+        }
+
+        var current = new CancellationTokenSource();
+        Interlocked.Exchange(ref completionCancellation, current)?.Cancel();
+        try
+        {
+            var items = await Completer.CompleteAsync(
+                new CompletionRequest(context.Template, code, context.ValidationSource, context.World, line, column), current.Token);
+            return [.. items];
+        }
+        catch (OperationCanceledException)
+        {
+            return [];
+        }
+    }
 
     public async Task<string> GetCodeAsync() =>
         await ready.Task && module is { } current ? await current.InvokeAsync<string>("getValue", editorId) : InitialCode;
@@ -70,8 +100,9 @@
 
         try
         {
+            self = DotNetObjectReference.Create(this);
             var loaded = await Js.InvokeAsync<IJSObjectReference>("import", "./Components/CodeEditor.razor.js");
-            var id = await loaded.InvokeAsync<int?>("create", host, InitialCode, hintId);
+            var id = await loaded.InvokeAsync<int?>("create", host, InitialCode, hintId, self);
             if (id is null || disposed)
             {
                 await ReleaseAsync(loaded, id);
@@ -102,6 +133,7 @@
     {
         disposed = true;
         ready.TrySetResult(false);
+        Interlocked.Exchange(ref completionCancellation, null)?.Cancel();
         var released = module;
         var id = editorId;
         module = null;
@@ -110,6 +142,9 @@
         {
             await ReleaseAsync(released, id);
         }
+
+        self?.Dispose();
+        self = null;
     }
 
     private async Task SetMarkersAsync(IReadOnlyList<object> markers)

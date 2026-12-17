@@ -269,6 +269,9 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         worker.Kill();
     }
 
+    // Fills the pool before the first run, so the editor can ask for suggestions from the first keystroke (a completion never starts a runner itself).
+    internal void WarmUp() => Refill();
+
     // Starts runners in the background until the pool (counting the ones still starting) is full again.
     private void Refill()
     {

@@ -8,11 +8,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddSingleton(new GameContent(Path.Combine(AppContext.BaseDirectory, "content")));
-builder.Services.AddSingleton<ICodeRunner, RoslynCodeRunner>();
+builder.Services.AddSingleton<RoslynCodeRunner>();
+builder.Services.AddSingleton<ICodeRunner>(services => services.GetRequiredService<RoslynCodeRunner>());
+builder.Services.AddSingleton<ICodeCompleter>(services => services.GetRequiredService<RoslynCodeRunner>());
 builder.Services.AddScoped<UiText>();
 builder.Services.AddScoped<ProgressStore>();
 
 var app = builder.Build();
+app.Services.GetRequiredService<RoslynCodeRunner>().WarmUp();
 
 if (!app.Environment.IsDevelopment())
 {

@@ -70,7 +70,7 @@
                     </div>
 
                     <div class="editor-frame">
-                        <CodeEditor @key="level.Id" @ref="editor" InitialCode="@level.StarterCode" />
+                        <CodeEditor @key="level.Id" @ref="editor" InitialCode="@level.StarterCode" Completion="@(new CompletionContext(level.Template, level.ValidationSource, level.World))" />
                     </div>
 
                     <div class="actions">

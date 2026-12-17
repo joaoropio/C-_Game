@@ -4,6 +4,45 @@ const monacoBase = `${monacoRoot}/vs`;
 let monacoPromise;
 let nextId = 1;
 const editors = new Map();
+// model uri -> the .NET side of the editor that owns it. One completion provider serves the whole page and finds its editor here.
+const completionTargets = new Map();
+let providerRegistered = false;
+
+// Indexed by CompletionKind (the enum travels as its number): Keyword, Local, Parameter, Field, Property, Method, Event, Type, Namespace, EnumMember.
+const itemKinds = ["Keyword", "Variable", "Variable", "Field", "Property", "Method", "Event", "Class", "Module", "EnumMember"];
+
+function registerCompletionProvider(monaco) {
+    if (providerRegistered) {
+        return;
+    }
+    providerRegistered = true;
+    monaco.languages.registerCompletionItemProvider("csharp", {
+        triggerCharacters: ["."],
+        async provideCompletionItems(model, position) {
+            const target = completionTargets.get(model.uri.toString());
+            if (!target) {
+                return { suggestions: [] };
+            }
+            let items;
+            try {
+                items = await target.invokeMethodAsync("CompleteAsync", model.getValue(), position.lineNumber, position.column);
+            } catch {
+                return { suggestions: [] };
+            }
+            const word = model.getWordUntilPosition(position);
+            const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+            return {
+                suggestions: (items ?? []).map(item => ({
+                    label: item.label,
+                    kind: monaco.languages.CompletionItemKind[itemKinds[item.kind] ?? "Text"],
+                    detail: item.detail,
+                    insertText: item.label,
+                    range
+                }))
+            };
+        }
+    });
+}
 
 function loadMonaco() {
     monacoPromise ??= new Promise((resolve, reject) => {
@@ -29,7 +68,7 @@ function loadMonaco() {
     return monacoPromise;
 }
 
-export async function create(element, code, hintId) {
+export async function create(element, code, hintId, dotNetRef) {
     const monaco = await loadMonaco();
     if (!element.isConnected) {
         return null;
@@ -40,19 +79,22 @@ export async function create(element, code, hintId) {
         theme: "vs-dark",
         automaticLayout: true,
         minimap: { enabled: false },
-        quickSuggestions: false,
-        suggestOnTriggerCharacters: false,
+        quickSuggestions: { other: true, comments: false, strings: false },
+        suggestOnTriggerCharacters: true,
         wordBasedSuggestions: "off",
         snippetSuggestions: "none",
         parameterHints: { enabled: false },
         inlineSuggest: { enabled: false },
         suggest: { showWords: false }
     });
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => { });
     if (hintId) {
         editor.getDomNode()?.querySelector("textarea")?.setAttribute("aria-describedby", hintId);
     }
     enableKeyboardExit(monaco, editor);
+    if (dotNetRef) {
+        registerCompletionProvider(monaco);
+        completionTargets.set(editor.getModel().uri.toString(), dotNetRef);
+    }
     const id = nextId++;
     editors.set(id, editor);
     return id;
@@ -142,6 +184,9 @@ export function dispose(id) {
         return;
     }
     const model = editor.getModel();
+    if (model) {
+        completionTargets.delete(model.uri.toString());
+    }
     editor.dispose();
     model?.dispose();
     editors.delete(id);
