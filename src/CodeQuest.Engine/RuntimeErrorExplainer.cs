@@ -89,6 +89,7 @@ internal static class RuntimeErrorExplainer
         KeyNotFoundException => PlayerMessages.KeyNotInDictionary,
         FormatException => PlayerMessages.UnexpectedFormat,
         InsufficientExecutionStackException => PlayerMessages.InfiniteRecursion,
+        OutOfMemoryException => PlayerMessages.UsedTooMuchMemory,
         _ when failedType is not null => PlayerMessages.StaticConstructorFailed(failedType),
         _ => PlayerMessages.SpellFailedWhileRunning,
     };

@@ -116,7 +116,7 @@ public sealed class OutOfProcessRunnerTests : IDisposable
     [Fact]
     public async Task Run_SpellThatLeavesAHugeHeap_RunnerIsNotReused()
     {
-        var passed = Assert.IsType<Passed>(await Run("var big = new int[150_000_000]; big[7] = 1; return x * 2 + big[7] - 1;"));
+        var passed = Assert.IsType<Passed>(await Run("var big = new int[100_000_000]; big[7] = 1; return x * 2 + big[7] - 1;"));
         var big = _executor.LastWorkerId;
 
         await AssertTheNextRunStillPasses();

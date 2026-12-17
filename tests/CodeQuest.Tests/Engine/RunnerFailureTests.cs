@@ -195,6 +195,26 @@ public sealed class RunnerFailureTests : IDisposable
         }
     }
 
+    // A spell that hoards memory is stopped by the worker's heap limit, long before the CPU limit, and its worker is not reused.
+    [Fact]
+    public async Task Run_SpellThatHoardsMemory_IsStoppedQuicklyAndExplained()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        await Run(runner, "return \"ok\";");
+
+        var watch = Stopwatch.StartNew();
+        var result = await Run(runner, "var hoard = new List<int[]>(); while (true) { hoard.Add(new int[10_000_000]); }");
+        watch.Stop();
+
+        var error = Assert.IsType<RuntimeError>(result);
+        Assert.Equal(PlayerMessages.UsedTooMuchMemory, error.Explanation);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        var hog = executor.LastWorkerId!.Value;
+        await Task.Delay(500);
+        Assert.DoesNotContain(hog, executor.WorkerIds);
+    }
+
     // A runner that is not ready in time is the server being too busy: not a broken runner, not the player's fault.
     [Fact]
     public async Task Run_RunnerNotReadyInTime_AnswersThatTheServerIsBusyAndKillsIt()

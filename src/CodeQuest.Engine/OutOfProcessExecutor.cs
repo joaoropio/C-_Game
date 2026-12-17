@@ -464,14 +464,21 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             }
         }
 
-        public static Worker Start(string path) => new(Process.Start(new ProcessStartInfo(path)
+        public static Worker Start(string path)
         {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        })!);
+            var info = new ProcessStartInfo(path)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            // A hard limit on the GC heap (512 MB, hex): a spell that hoards memory gets an OutOfMemoryException in a
+            // moment, instead of paging the machine until the CPU limit stops it.
+            info.Environment["DOTNET_GCHeapHardLimit"] = "0x20000000";
+            return new Worker(Process.Start(info)!);
+        }
 
         public void ClearErrorText()
         {
