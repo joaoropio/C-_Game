@@ -29,7 +29,7 @@ function loadMonaco() {
     return monacoPromise;
 }
 
-export async function create(element, code) {
+export async function create(element, code, hintId) {
     const monaco = await loadMonaco();
     if (!element.isConnected) {
         return null;
@@ -49,9 +49,48 @@ export async function create(element, code) {
         suggest: { showWords: false }
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => { });
+    if (hintId) {
+        editor.getDomNode()?.querySelector("textarea")?.setAttribute("aria-describedby", hintId);
+    }
+    enableKeyboardExit(monaco, editor);
     const id = nextId++;
     editors.set(id, editor);
     return id;
+}
+
+const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
+const focusableSelector = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+// Esc then Tab leaves the editor; any other key (or losing focus) disarms. Esc is a command guarded by Monaco's own
+// widget context keys, so with suggestions, find or parameter hints open it only closes them and does not arm.
+function enableKeyboardExit(monaco, editor) {
+    const armed = editor.createContextKey("codeQuestLeaveArmed", false);
+    const disarm = () => armed.set(false);
+    const leave = direction => {
+        disarm();
+        neighbourOutside(editor.getDomNode(), direction)?.focus();
+    };
+    const widgetsClosed = "!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inlineSuggestionVisible";
+    editor.addCommand(monaco.KeyCode.Escape, () => armed.set(true), widgetsClosed);
+    editor.addCommand(monaco.KeyCode.Tab, () => leave(1), "codeQuestLeaveArmed");
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Tab, () => leave(-1), "codeQuestLeaveArmed");
+    editor.onKeyDown(event => {
+        const key = event.browserEvent.key;
+        if (key !== "Escape" && key !== "Tab" && !modifierKeys.has(key)) {
+            disarm();
+        }
+    });
+    editor.onDidBlurEditorText(disarm);
+    editor.onMouseDown(disarm);
+}
+
+function neighbourOutside(editorNode, direction) {
+    const candidates = [...document.querySelectorAll(focusableSelector)].filter(element =>
+        !editorNode.contains(element) && !element.disabled && element.getClientRects().length > 0);
+    if (direction > 0) {
+        return candidates.find(element => editorNode.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    return candidates.findLast(element => editorNode.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING);
 }
 
 export function getValue(id) {

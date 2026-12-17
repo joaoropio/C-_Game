@@ -127,6 +127,21 @@ public sealed class CodeEditorTests : BunitContext
     }
 
     [Fact]
+    public async Task CodeEditor_ShowsLeaveHint_InPtAndEn()
+    {
+        var cut = RenderEditor();
+
+        var hint = cut.Find("p.code-editor-hint");
+        Assert.Equal("Para sair do editor com o teclado: Esc e depois Tab.", hint.TextContent);
+        Assert.Equal(hint.Id, Assert.Single(module.Invocations["create"]).Arguments[2]);
+
+        await Services.GetRequiredService<UiText>().SetLanguageAsync(Language.En);
+        var english = RenderEditor();
+
+        Assert.Equal("To leave the editor with the keyboard: Esc, then Tab.", english.Find("p.code-editor-hint").TextContent);
+    }
+
+    [Fact]
     public async Task Dispose_DisposesModule()
     {
         var cut = RenderEditor();

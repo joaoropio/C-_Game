@@ -62,6 +62,7 @@ public static class UiKeys
         "grimoire.close",
         "language.label",
         "editor.loadFailed",
+        "editor.leaveHint",
         "progress.unreadable",
         "progress.dismiss",
         "notFound.title",

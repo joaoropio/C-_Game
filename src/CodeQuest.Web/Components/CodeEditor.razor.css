@@ -3,3 +3,9 @@
     height: 100%;
     min-height: 16rem;
 }
+
+.code-editor-hint {
+    margin: 0.25rem 0 0;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}

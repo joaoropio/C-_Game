@@ -293,6 +293,40 @@ public class GameJourneyTests(GameServerFixture server)
         Assert.Equal(200, await page.EvaluateAsync<int>("Math.round(window.scrollY)"));
     }
 
+    [Fact]
+    public async Task Editor_EscapeThenTab_MovesFocusToRunButton()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("Tab");
+
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Lançar feitiço" })).ToBeFocusedAsync(new() { Timeout = Timeout });
+    }
+
+    [Fact]
+    public async Task Editor_TabAlone_Indents()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        var editor = page.GetByRole(AriaRole.Textbox, new() { Name = "Editor content" });
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.PressAsync("Delete");
+        await page.Keyboard.PressAsync("Tab");
+
+        await page.WaitForFunctionAsync(
+            "() => monaco.editor.getEditors()[0].getValue() === '    '",
+            null,
+            new PageWaitForFunctionOptions { Timeout = Timeout });
+        await Expect(editor).ToBeFocusedAsync(new() { Timeout = Timeout });
+    }
+
     private async Task OpenLevelAsync(IPage page, string levelId)
     {
         await page.GotoAsync($"{server.BaseUrl}/level/{levelId}");

@@ -3,6 +3,7 @@
 @inject UiText Ui
 
 <div class="code-editor" @ref="host"></div>
+<p class="code-editor-hint" id="@hintId">@Ui["editor.leaveHint"]</p>
 @if (loadFailed)
 {
     <p class="code-editor-error" role="alert">@Ui["editor.loadFailed"]</p>
@@ -15,6 +16,7 @@
     private int? editorId;
     private bool loadFailed;
     private bool disposed;
+    private readonly string hintId = $"code-editor-hint-{Guid.NewGuid():N}";
 
     [Parameter]
     public string InitialCode { get; set; } = "";
@@ -64,7 +66,7 @@
         try
         {
             var loaded = await Js.InvokeAsync<IJSObjectReference>("import", "./Components/CodeEditor.razor.js");
-            var id = await loaded.InvokeAsync<int?>("create", host, InitialCode);
+            var id = await loaded.InvokeAsync<int?>("create", host, InitialCode, hintId);
             if (id is null || disposed)
             {
                 await ReleaseAsync(loaded, id);
