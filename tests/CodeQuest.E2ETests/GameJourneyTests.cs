@@ -504,6 +504,40 @@ public class GameJourneyTests(GameServerFixture server)
         Assert.Equal(1, await page.EvaluateAsync<int>("window.__audioContexts"));
     }
 
+    [Fact]
+    public async Task Sound_TouchTapsCreateAndResumeTheContext_UntilItIsRunning()
+    {
+        await using var context = await server.Browser.NewContextAsync(new() { HasTouch = true });
+        var page = await context.NewPageAsync();
+        // Like iOS Safari: the context starts suspended and only a later gesture gets it running.
+        await page.AddInitScriptAsync(
+            """
+            window.__audio = { created: 0, resumes: 0, instance: null };
+            window.AudioContext = class {
+                constructor() { window.__audio.created++; window.__audio.instance = this; this.state = "suspended"; this.currentTime = 0; this.destination = {}; }
+                resume() { window.__audio.resumes++; if (window.__audio.resumes > 3) { this.state = "running"; } return Promise.resolve(); }
+                createOscillator() { return { connect: t => t, start() {}, stop() {}, frequency: { setValueAtTime() {} } }; }
+                createGain() { return { connect: t => t, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }; }
+            };
+            """);
+        await OpenLevelAsync(page, "01-variables");
+        var state = () => page.EvaluateAsync<string>("() => JSON.stringify({ created: __audio.created, resumes: __audio.resumes, state: __audio.instance?.state ?? null })");
+        Assert.Equal("{\"created\":0,\"resumes\":0,\"state\":null}", await state());
+
+        await page.Locator("h1").TapAsync();
+        await page.WaitForFunctionAsync("() => __audio.created === 1 && __audio.resumes >= 1", null, new PageWaitForFunctionOptions { Timeout = Timeout });
+        Assert.Contains("\"state\":\"suspended\"", await state());
+
+        await page.Locator("h1").TapAsync();
+        await page.WaitForFunctionAsync("() => __audio.instance.state === 'running'", null, new PageWaitForFunctionOptions { Timeout = Timeout });
+        var settled = await state();
+
+        await page.Locator("h1").TapAsync();
+        await page.WaitForTimeoutAsync(300);
+        Assert.Equal(settled, await state());
+        Assert.Contains("\"created\":1", settled);
+    }
+
     private async Task OpenLevelAsync(IPage page, string levelId)
     {
         await page.GotoAsync($"{server.BaseUrl}/level/{levelId}");

@@ -51,21 +51,39 @@ const sounds = {
     star: (ctx, now) => tone(ctx, "triangle", 1318.5, now, 0.12, 0.12),
 };
 
-// Safari only starts or resumes audio inside a user gesture, so the first gesture creates the context.
-// The listeners stay until a context exists: with sound off the gesture does nothing, and a later switch-on still gets one.
+// Safari only starts or resumes audio inside a user gesture, and on touch only pointerup, touchend and click count as one
+// (pointerdown does not). Every gesture tries again until the context is really running; a muted player is left alone,
+// and a later switch-on still gets a context on a following gesture.
+const gestures = ["pointerup", "touchend", "click", "keydown"];
+
+function release() {
+    for (const type of gestures) {
+        document.removeEventListener(type, unlock, true);
+    }
+}
+
 export function unlock() {
-    if (context === null && soundOn()) {
+    if (!soundOn()) {
+        return;
+    }
+
+    if (context === null || context.state !== "running") {
         audio();
     }
 
     if (context !== null) {
-        for (const type of gestures) {
-            document.removeEventListener(type, unlock, true);
+        if (context.state === "running") {
+            release();
+        } else {
+            context.addEventListener?.("statechange", () => {
+                if (context.state === "running") {
+                    release();
+                }
+            }, { once: true });
         }
     }
 }
 
-const gestures = ["pointerdown", "keydown"];
 for (const type of gestures) {
     document.addEventListener(type, unlock, { capture: true });
 }

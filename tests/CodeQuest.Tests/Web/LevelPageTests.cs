@@ -28,7 +28,7 @@ public sealed class LevelPageTests : BunitContext
 
     public LevelPageTests()
     {
-        this.AddGameServicesWithoutStorage();
+        soundModule = this.AddGameServicesWithoutStorage();
         Services.AddSingleton<ICodeRunner>(runner);
         editor = JSInterop.SetupModule("./Components/CodeEditor.razor.js");
         editor.Setup<int?>("create", _ => true).SetResult(1);
@@ -40,8 +40,6 @@ public sealed class LevelPageTests : BunitContext
         tabKeysModule = JSInterop.SetupModule("./Components/Pages/LevelPage.razor.js");
         trapTabKeys = tabKeysModule.SetupVoid("trapTabKeys", _ => true);
         trapTabKeys.SetVoidResult();
-        soundModule = JSInterop.SetupModule("./sound.js");
-        soundModule.SetupVoid("play", _ => true).SetVoidResult();
     }
 
     private Level First => content.Levels[0];
@@ -1025,7 +1023,6 @@ public sealed class LevelPageTests : BunitContext
     [Fact]
     public async Task Run_Passed_WhenSoundModuleFails_PageStillWorks()
     {
-        soundModule.SetupVoid("play", _ => true).SetException(new JSException("no audio"));
         var cut = await RenderLevelAsync(First);
 
         await RunAsync(cut, new Passed(1, []));

@@ -17,14 +17,17 @@ internal static class TestContextExtensions
         context.SetupStorage(savedLanguage, savedProgress);
     }
 
-    public static void AddGameServicesWithoutStorage(this BunitContext context)
+    // Returns the sound module so a test can inspect what was played; the only registration of ./sound.js.
+    public static BunitJSModuleInterop AddGameServicesWithoutStorage(this BunitContext context)
     {
         context.Services.AddSingleton(LoadContent());
         context.Services.AddCodeRunner();
         context.Services.AddScoped<UiText>();
         context.Services.AddScoped<SoundSettings>();
-        context.JSInterop.SetupModule("./sound.js").SetupVoid("play", _ => true).SetVoidResult();
+        var sound = context.JSInterop.SetupModule("./sound.js");
+        sound.SetupVoid("play", _ => true).SetVoidResult();
         context.Services.AddScoped<ProgressStore>();
+        return sound;
     }
 
     public static GameContent LoadContent() => new(Path.Combine(AppContext.BaseDirectory, "content"));
