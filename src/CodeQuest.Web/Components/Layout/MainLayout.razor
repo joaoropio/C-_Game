@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject UiText Ui
+@inject SoundSettings Sound
 @inject ProgressStore Progress
 
 <div class="shell">
@@ -9,7 +10,10 @@
             <svg class="brand-mark" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><path d="M17 3 L29 10 L29 24 L17 31 L5 24 L5 10 Z" fill="none" style="stroke: var(--torch)" stroke-width="2" /><path d="M17 9 L17 25 M11 13 L23 21 M23 13 L11 21" style="stroke: var(--arcane)" stroke-width="1.6" /></svg>
             <span>@Ui["app.title"]</span>
         </a>
-        <LanguageSwitcher />
+        <div class="topbar-controls">
+            <SoundToggle />
+            <LanguageSwitcher />
+        </div>
     </header>
 
     @if (Progress.WasUnreadable && !_warningDismissed)
@@ -43,6 +47,7 @@
         if (firstRender)
         {
             await Ui.LoadAsync();
+            await Sound.LoadAsync();
             await Progress.LoadAsync();
         }
     }

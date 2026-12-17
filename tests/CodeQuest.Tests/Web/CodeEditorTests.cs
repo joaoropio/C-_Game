@@ -127,6 +127,21 @@ public sealed class CodeEditorTests : BunitContext
     }
 
     [Fact]
+    public async Task CodeEditor_ShowsLeaveHint_InPtAndEn()
+    {
+        var cut = RenderEditor();
+
+        var hint = cut.Find("p.code-editor-hint");
+        Assert.Equal("Para sair do editor com o teclado: Esc e depois Tab.", hint.TextContent);
+        Assert.Equal(hint.Id, Assert.Single(module.Invocations["create"]).Arguments[2]);
+
+        await Services.GetRequiredService<UiText>().SetLanguageAsync(Language.En);
+        var english = RenderEditor();
+
+        Assert.Equal("To leave the editor with the keyboard: Esc, then Tab.", english.Find("p.code-editor-hint").TextContent);
+    }
+
+    [Fact]
     public async Task Dispose_DisposesModule()
     {
         var cut = RenderEditor();
@@ -168,6 +183,7 @@ public sealed class CodeEditorTests : BunitContext
 
         cut.WaitForAssertion(() =>
             Assert.Contains("Não foi possível carregar o editor", cut.Find(".code-editor-error").TextContent));
+        Assert.Empty(cut.FindAll(".code-editor-hint"));
     }
 
     [Fact]
@@ -207,5 +223,81 @@ public sealed class CodeEditorTests : BunitContext
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find(".code-editor-error")));
         Assert.Equal("start", await cut.InvokeAsync(() => cut.Instance.GetCodeAsync()));
         await cut.InvokeAsync(() => cut.Instance.SetCodeAsync("x"));
+    }
+
+    [Fact]
+    public async Task CodeEditor_CompleteAsync_ForwardsLevelDataAndCursor()
+    {
+        var completer = new FakeCompleter();
+        Services.AddSingleton<ICodeCompleter>(completer);
+        SetupCreate().SetResult(7);
+        var cut = Render<CodeEditor>(parameters => parameters.Add(
+            editor => editor.Completion, new CompletionContext("template", "validation", 3)));
+
+        var items = await cut.InvokeAsync(() => cut.Instance.CompleteAsync("l.", 4, 3));
+
+        var request = Assert.Single(completer.Requests);
+        Assert.Equal(new CompletionRequest("template", "l.", "validation", 3, 4, 3), request);
+        Assert.Equal([new CompletionItem("Add", CompletionKind.Method, "void List<int>.Add(int item)")], items);
+    }
+
+    [Fact]
+    public async Task CodeEditor_CompleteAsync_WithoutContext_ReturnsNothing()
+    {
+        var completer = new FakeCompleter();
+        Services.AddSingleton<ICodeCompleter>(completer);
+        var cut = RenderEditor();
+
+        var items = await cut.InvokeAsync(() => cut.Instance.CompleteAsync("l.", 1, 3));
+
+        Assert.Empty(items);
+        Assert.Empty(completer.Requests);
+    }
+
+    [Fact]
+    public async Task CodeEditor_CompleteAsync_NewerCallCancelsOlder()
+    {
+        var completer = new FakeCompleter { Block = true };
+        Services.AddSingleton<ICodeCompleter>(completer);
+        SetupCreate().SetResult(7);
+        var cut = Render<CodeEditor>(parameters => parameters.Add(
+            editor => editor.Completion, new CompletionContext("t", "v", 1)));
+
+        var older = cut.InvokeAsync(() => cut.Instance.CompleteAsync("a", 1, 2));
+        await completer.FirstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        completer.Block = false;
+        var newer = await cut.InvokeAsync(() => cut.Instance.CompleteAsync("ab", 1, 3));
+
+        Assert.Empty(await older.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Single(newer);
+        Assert.Contains("a", completer.CancelledRequests);
+    }
+
+    private sealed class FakeCompleter : ICodeCompleter
+    {
+        public List<CompletionRequest> Requests { get; } = [];
+        public List<string> CancelledRequests { get; } = [];
+        public bool Block { get; set; }
+        public TaskCompletionSource FirstStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IReadOnlyList<CompletionItem>> CompleteAsync(CompletionRequest request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            if (Block)
+            {
+                FirstStarted.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    CancelledRequests.Add(request.PlayerCode);
+                    throw;
+                }
+            }
+
+            return [new CompletionItem("Add", CompletionKind.Method, "void List<int>.Add(int item)")];
+        }
     }
 }

@@ -107,7 +107,8 @@ public sealed class OutOfProcessRunnerTests : IDisposable
         var result = await Run("return Enumerable.Repeat(1, int.MaxValue).Concat(Enumerable.Repeat(1, int.MaxValue)).Max();");
 
         Assert.IsType<TimedOut>(result);
-        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(10));
+        // The 3 s limit counts CPU across every thread of the worker (JIT, GC), so wall time can be well under 3 s.
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(10));
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(_executor.LastWorkerId!.Value));
         await AssertTheNextRunStillPasses();
     }
@@ -116,7 +117,7 @@ public sealed class OutOfProcessRunnerTests : IDisposable
     [Fact]
     public async Task Run_SpellThatLeavesAHugeHeap_RunnerIsNotReused()
     {
-        var passed = Assert.IsType<Passed>(await Run("var big = new int[150_000_000]; big[7] = 1; return x * 2 + big[7] - 1;"));
+        var passed = Assert.IsType<Passed>(await Run("var big = new int[80_000_000]; big[7] = 1; return x * 2 + big[7] - 1;"));
         var big = _executor.LastWorkerId;
 
         await AssertTheNextRunStillPasses();

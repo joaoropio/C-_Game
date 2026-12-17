@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Monaco restored by LibMan at build time
+src/CodeQuest.Web/wwwroot/lib/

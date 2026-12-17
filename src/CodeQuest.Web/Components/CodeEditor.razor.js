@@ -1,9 +1,48 @@
-const monacoRoot = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min";
+const monacoRoot = new URL("lib/monaco-editor/min", document.baseURI).href;
 const monacoBase = `${monacoRoot}/vs`;
 
 let monacoPromise;
 let nextId = 1;
 const editors = new Map();
+// model uri -> the .NET side of the editor that owns it. One completion provider serves the whole page and finds its editor here.
+const completionTargets = new Map();
+let providerRegistered = false;
+
+// Indexed by CompletionKind (CompletionItem.cs pins the numbers): Keyword, Local, Parameter, Field, Property, Method, Event, Type, Namespace, EnumMember.
+const itemKinds = ["Keyword", "Variable", "Variable", "Field", "Property", "Method", "Event", "Class", "Module", "EnumMember"];
+
+function registerCompletionProvider(monaco) {
+    if (providerRegistered) {
+        return;
+    }
+    providerRegistered = true;
+    monaco.languages.registerCompletionItemProvider("csharp", {
+        triggerCharacters: ["."],
+        async provideCompletionItems(model, position) {
+            const target = completionTargets.get(model.uri.toString());
+            if (!target) {
+                return { suggestions: [] };
+            }
+            let items;
+            try {
+                items = await target.invokeMethodAsync("CompleteAsync", model.getValue(), position.lineNumber, position.column);
+            } catch {
+                return { suggestions: [] };
+            }
+            const word = model.getWordUntilPosition(position);
+            const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+            return {
+                suggestions: (items ?? []).map(item => ({
+                    label: item.label,
+                    kind: monaco.languages.CompletionItemKind[itemKinds[item.kind] ?? "Text"],
+                    detail: item.detail,
+                    insertText: item.label,
+                    range
+                }))
+            };
+        }
+    });
+}
 
 function loadMonaco() {
     monacoPromise ??= new Promise((resolve, reject) => {
@@ -29,7 +68,7 @@ function loadMonaco() {
     return monacoPromise;
 }
 
-export async function create(element, code) {
+export async function create(element, code, hintId, dotNetRef) {
     const monaco = await loadMonaco();
     if (!element.isConnected) {
         return null;
@@ -40,18 +79,68 @@ export async function create(element, code) {
         theme: "vs-dark",
         automaticLayout: true,
         minimap: { enabled: false },
-        quickSuggestions: false,
-        suggestOnTriggerCharacters: false,
+        quickSuggestions: { other: true, comments: false, strings: false },
+        suggestOnTriggerCharacters: true,
         wordBasedSuggestions: "off",
         snippetSuggestions: "none",
         parameterHints: { enabled: false },
         inlineSuggest: { enabled: false },
         suggest: { showWords: false }
     });
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => { });
+    if (hintId) {
+        editor.getDomNode()?.querySelector("textarea")?.setAttribute("aria-describedby", hintId);
+    }
+    enableKeyboardExit(monaco, editor);
+    if (dotNetRef) {
+        registerCompletionProvider(monaco);
+        completionTargets.set(editor.getModel().uri.toString(), dotNetRef);
+    }
     const id = nextId++;
     editors.set(id, editor);
     return id;
+}
+
+const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
+const focusableSelector = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+// Esc then Tab leaves the editor; any other key (or losing focus) disarms. Esc is a command guarded by Monaco's own
+// widget context keys, so with suggestions, find or parameter hints open it only closes them and does not arm.
+function enableKeyboardExit(monaco, editor) {
+    const armed = editor.createContextKey("codeQuestLeaveArmed", false);
+    const disarm = () => armed.set(false);
+    const leave = direction => {
+        disarm();
+        neighbourOutside(editor.getDomNode(), direction)?.focus();
+    };
+    const widgetsClosed = "!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inlineSuggestionVisible && !inSnippetMode && !editorHoverVisible && !codeActionMenuVisible";
+    editor.addCommand(monaco.KeyCode.Escape, () => {
+        // Keep Monaco's own Escape behaviour (drop extra cursors, collapse the selection), then arm.
+        if (editor.getSelections().length > 1) {
+            editor.trigger("code-quest", "removeSecondaryCursors", null);
+        } else if (!editor.getSelection().isEmpty()) {
+            editor.setPosition(editor.getPosition());
+        }
+        armed.set(true);
+    }, widgetsClosed);
+    editor.addCommand(monaco.KeyCode.Tab, () => leave(1), "codeQuestLeaveArmed");
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Tab, () => leave(-1), "codeQuestLeaveArmed");
+    editor.onKeyDown(event => {
+        const key = event.browserEvent.key;
+        if (key !== "Escape" && key !== "Tab" && !modifierKeys.has(key)) {
+            disarm();
+        }
+    });
+    editor.onDidBlurEditorText(disarm);
+    editor.onMouseDown(disarm);
+}
+
+function neighbourOutside(editorNode, direction) {
+    const candidates = [...document.querySelectorAll(focusableSelector)].filter(element =>
+        !editorNode.contains(element) && !element.disabled && element.getClientRects().length > 0);
+    if (direction > 0) {
+        return candidates.find(element => editorNode.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    return candidates.findLast(element => editorNode.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING);
 }
 
 export function getValue(id) {
@@ -95,6 +184,9 @@ export function dispose(id) {
         return;
     }
     const model = editor.getModel();
+    if (model) {
+        completionTargets.delete(model.uri.toString());
+    }
     editor.dispose();
     model?.dispose();
     editors.delete(id);

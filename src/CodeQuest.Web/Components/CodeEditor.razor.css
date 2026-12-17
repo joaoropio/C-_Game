@@ -1,5 +1,22 @@
-.code-editor {
-    width: 100%;
+.code-editor-root {
+    display: flex;
+    flex-direction: column;
     height: 100%;
-    min-height: 16rem;
+}
+
+.code-editor {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+}
+
+.code-editor-hint,
+.code-editor-error {
+    flex: none;
+    margin: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+}
+
+.code-editor-hint {
+    opacity: 0.7;
 }

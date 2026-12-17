@@ -1,6 +1,4 @@
 using Bunit;
-using CodeQuest.Core.Running;
-using CodeQuest.Engine;
 using CodeQuest.Web.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,6 +8,7 @@ internal static class TestContextExtensions
 {
     public const string LanguageKey = "cq.language";
     public const string ProgressKey = "cq.progress";
+    public const string SoundKey = "cq.sound";
     public const string SetItem = "localStorage.setItem";
 
     public static void AddGameServices(this BunitContext context, string? savedLanguage = null, string? savedProgress = null)
@@ -18,20 +17,26 @@ internal static class TestContextExtensions
         context.SetupStorage(savedLanguage, savedProgress);
     }
 
-    public static void AddGameServicesWithoutStorage(this BunitContext context)
+    // Returns the sound module so a test can inspect what was played; the only registration of ./sound.js.
+    public static BunitJSModuleInterop AddGameServicesWithoutStorage(this BunitContext context)
     {
         context.Services.AddSingleton(LoadContent());
-        context.Services.AddSingleton<ICodeRunner, RoslynCodeRunner>();
+        context.Services.AddCodeRunner();
         context.Services.AddScoped<UiText>();
+        context.Services.AddScoped<SoundSettings>();
+        var sound = context.JSInterop.SetupModule("./sound.js");
+        sound.SetupVoid("play", _ => true).SetVoidResult();
         context.Services.AddScoped<ProgressStore>();
+        return sound;
     }
 
     public static GameContent LoadContent() => new(Path.Combine(AppContext.BaseDirectory, "content"));
 
-    public static void SetupStorage(this BunitContext context, string? savedLanguage, string? savedProgress)
+    public static void SetupStorage(this BunitContext context, string? savedLanguage, string? savedProgress, string? savedSound = null)
     {
         context.JSInterop.Setup<string?>("localStorage.getItem", LanguageKey).SetResult(savedLanguage);
         context.JSInterop.Setup<string?>("localStorage.getItem", ProgressKey).SetResult(savedProgress);
+        context.JSInterop.Setup<string?>("localStorage.getItem", SoundKey).SetResult(savedSound);
         context.JSInterop.SetupVoid(SetItem, _ => true).SetVoidResult();
     }
 

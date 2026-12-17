@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "defaultProvider": "jsdelivr",
+  "libraries": [
+    {
+      "library": "monaco-editor@0.52.2",
+      "destination": "wwwroot/lib/monaco-editor",
+      "files": [ "min/vs/**" ]
+    }
+  ]
+}

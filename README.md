@@ -1,14 +1,14 @@
 # Code Quest: a masmorra do C#
 
-Jogo web onde o jogador é um mago e a magia é código C#. Cada sala da masmorra é um desafio: o código escrito no editor é compilado com Roslyn, validado por testes escondidos e, se passar, a porta abre. Pensado para aprender C# do zero, com interface em PT-PT e EN, Grimório (documentação dentro do jogo) e progresso guardado no `localStorage`.
+Jogo web onde o jogador é um mago e a magia é código C#. Cada sala da masmorra é um desafio: o código escrito no editor é compilado com Roslyn, validado por testes escondidos e, se passar, a porta abre. Pensado para aprender C# do zero, com interface em PT-PT e EN, Grimório (documentação dentro do jogo) e progresso guardado no `localStorage`. O editor tem autocompletar de C# real (calculado pelo Roslyn no processo à parte).
 
-Estado atual: Mundo 1, níveis 1 a 6 (variáveis, operadores, condições, ciclos, arrays, strings); Mundo 2, níveis 7 a 11 (métodos, sobrecarga e parâmetros opcionais, exceções, List, Dictionary).
+Estado atual: Mundo 1, níveis 1 a 6 (variáveis, operadores, condições, ciclos, arrays, strings); Mundo 2, níveis 7 a 11 (métodos, sobrecarga e parâmetros opcionais, exceções, List, Dictionary); Mundo 3, níveis 12 a 17 (classes, construtores, herança, polimorfismo, interfaces, static, enum e struct); Mundo 4, níveis 18 a 24 (genéricos, delegates, eventos, lambdas, LINQ, records, nullable). Os Mundos 1 a 4 estão integrados na branch principal.
 
 ## Requisitos
 
 - Visual Studio 2026 ou um SDK de .NET que compile projetos `net10.0`. Foi desenvolvido com o SDK 11 que vem com o Visual Studio (não há `global.json`).
 - Runtime .NET 10 (`Microsoft.NETCore.App` e `Microsoft.AspNetCore.App` 10.x) para correr a aplicação e os testes. Vem com a instalação do Visual Studio 2026. Só com o SDK 11 o projeto compila, mas não arranca nem os testes correm.
-- Internet: o editor Monaco é carregado da CDN jsDelivr (versão fixa), por isso o jogo não funciona offline. Os testes E2E também precisam de internet na primeira execução, para descarregar o Chromium.
+- Internet só na primeira compilação: o LibMan restaura o editor Monaco (versão fixa 0.52.2, da CDN jsDelivr) para `src/CodeQuest.Web/wwwroot/lib` (pasta ignorada pelo git). Depois disso o jogo funciona offline, exceto as fontes do Google Fonts, que passam a usar as fontes do sistema. Os testes E2E também precisam de internet na primeira execução, para descarregar o Chromium.
 
 ## Como correr
 

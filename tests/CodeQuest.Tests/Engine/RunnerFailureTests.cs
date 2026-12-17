@@ -195,6 +195,63 @@ public sealed class RunnerFailureTests : IDisposable
         }
     }
 
+    // A spell that hoards memory is stopped by the worker's heap limit, long before the CPU limit, and its worker is not reused.
+    [Fact]
+    public async Task Run_SpellThatHoardsMemory_IsStoppedQuicklyAndExplained()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        await Run(runner, "return \"ok\";");
+        await executor.WaitUntilPoolIsWarmAsync();
+
+        var watch = Stopwatch.StartNew();
+        var result = await Run(runner, "var hoard = new List<int[]>(); while (true) { hoard.Add(new int[10_000_000]); }");
+        watch.Stop();
+
+        var error = Assert.IsType<RuntimeError>(result);
+        Assert.Equal(PlayerMessages.UsedTooMuchMemory, error.Explanation);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        Assert.DoesNotContain(executor.LastWorkerId!.Value, executor.WorkerIds);
+    }
+
+    // An OutOfMemoryException leaves a worker small (under the 300 MB reuse rule), so only the reply flag keeps it out of the pool.
+    [Fact]
+    public async Task Run_OutOfMemoryThrownByTheSpell_ExplainedAndTheWorkerIsNotReused()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        await Run(runner, "return \"ok\";");
+        await executor.WaitUntilPoolIsWarmAsync();
+
+        var error = Assert.IsType<RuntimeError>(await Run(runner, "throw new OutOfMemoryException();"));
+
+        Assert.Equal(PlayerMessages.UsedTooMuchMemory, error.Explanation);
+        Assert.DoesNotContain(executor.LastWorkerId!.Value, executor.WorkerIds);
+    }
+
+    // The worker itself stops serving after a run that hit the memory limit, even if the server keeps its pipe open.
+    [Fact]
+    public void Host_AfterARunThatHitTheMemoryLimit_ExitsWithoutReadingTheNextRequest()
+    {
+        var input = new MemoryStream();
+        WorkerProtocol.WriteRequest(input, new WorkerRequest(new RunRequest(Template, "throw new OutOfMemoryException();", Validation), null));
+        var firstRequestEnd = input.Position;
+        WorkerProtocol.WriteRequest(input, new WorkerRequest(new RunRequest(Template, "return \"ok\";", Validation), null));
+        input.Position = 0;
+        var output = new MemoryStream();
+        var console = Console.Out;
+        try
+        {
+            Assert.Equal(0, WorkerHost.Run(input, output));
+        }
+        finally
+        {
+            Console.SetOut(console);
+        }
+
+        Assert.Equal(firstRequestEnd, input.Position);
+    }
+
     // A runner that is not ready in time is the server being too busy: not a broken runner, not the player's fault.
     [Fact]
     public async Task Run_RunnerNotReadyInTime_AnswersThatTheServerIsBusyAndKillsIt()

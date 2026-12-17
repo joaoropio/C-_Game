@@ -153,13 +153,39 @@ public static class WorkerHost
             using var watchdog = new Timer(_ => Environment.Exit(1), null, OrphanLimit, Timeout.InfiniteTimeSpan);
             output.WriteByte(WorkerProtocol.Started);
             output.Flush();
-            var stage = OnItsOwnThread(() => ReadSpell(request), CompileStackBytes);
-            output.WriteByte(WorkerProtocol.Compiled);
-            output.Flush();
+            WorkerReply reply;
+            if (request.Complete is { } completion)
+            {
+                reply = OnItsOwnThread(() => Complete(completion), CompileStackBytes);
+                output.WriteByte(WorkerProtocol.Compiled);
+                output.Flush();
+            }
+            else
+            {
+                var stage = OnItsOwnThread(() => ReadSpell(request.Run!), CompileStackBytes);
+                output.WriteByte(WorkerProtocol.Compiled);
+                output.Flush();
 
-            // A dedicated thread with the default stack, so the player's stack budget is the same on every run.
-            var reply = stage.Spell is { } spell ? OnItsOwnThread(() => Execute(spell), 0) : stage.Reply!;
-            WorkerProtocol.WriteReply(output, reply);
+                // A dedicated thread with the default stack, so the player's stack budget is the same on every run.
+                reply = stage.Spell is { } spell ? OnItsOwnThread(() => Execute(spell), 0) : stage.Reply!;
+            }
+
+            try
+            {
+                WorkerProtocol.WriteReply(output, reply);
+            }
+            catch (OutOfMemoryException)
+            {
+                // Even the reply did not fit under the heap limit: the player still gets the explanation.
+                reply = MemoryLimitReply;
+                WorkerProtocol.WriteReply(output, reply);
+            }
+
+            if (reply.HitMemoryLimit)
+            {
+                // The heap of a worker that ran into its limit is damaged, so it is never reused; the server starts another.
+                break;
+            }
         }
 
         return 0;
@@ -183,7 +209,25 @@ public static class WorkerHost
             }
         }
 
+        // The first suggestion of a level must not pay for JIT-compiling Roslyn's completion paths either (its 2 s of CPU).
+        // A failure here counts like a failed warm-up spell and never stops the runner from serving runs.
+        var warmUp = WarmUpRequests[0];
+        failed += OnItsOwnThread(() => WarmUpCompletion(warmUp), CompileStackBytes) ? 0 : 1;
+
         return failed;
+    }
+
+    // True when the suggestion came back with items; an exception is caught on this thread (it would end the process otherwise).
+    private static bool WarmUpCompletion(RunRequest warmUp)
+    {
+        try
+        {
+            return PlayerCompletion.Complete(new CompletionRequest(warmUp.Template, "var xs = new List<int>();\nxs.", warmUp.ValidationSource, warmUp.World, 2, 4)).Count > 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private sealed record SpellStage(WorkerReply? Reply, CompiledSpell? Spell);
@@ -217,6 +261,11 @@ public static class WorkerHost
                     outcome.PlayerLineCount,
                     StatementCounter.Count(request.PlayerCode, outcome.Scope)));
         }
+        catch (OutOfMemoryException)
+        {
+            // Reading the spell (precheck, compile, counting) never runs player code, so this is the compiler running short.
+            return new SpellStage(PrepareLimitReply, null);
+        }
         catch (Exception exception)
         {
             // The player's own failures are classified; what reaches here is a fault of the engine or the level.
@@ -224,13 +273,43 @@ public static class WorkerHost
         }
     }
 
+    private static readonly RunResult MemoryLimitResult = new RuntimeError(
+        PlayerMessages.UsedTooMuchMemory, new OutOfMemoryException().Message, null);
+
+    private static readonly WorkerReply MemoryLimitReply = new(MemoryLimitResult, null, HitMemoryLimit: true);
+
+    private static readonly WorkerReply PrepareLimitReply = new(new CodeRejected(PlayerMessages.SpellTooBigToPrepare, null), null, HitMemoryLimit: true);
+
     private static SpellStage Answer(RunResult result) => new(new WorkerReply(result, null), null);
+
+    // The suggestions come back in the reply; whatever goes wrong inside is an empty list (the server never shows an engine
+    // error for a keystroke), and running out of memory also retires this runner like it does after a run.
+    private static WorkerReply Complete(CompletionRequest request)
+    {
+        try
+        {
+            return new WorkerReply(null, null, Completions: PlayerCompletion.Complete(request));
+        }
+        catch (OutOfMemoryException)
+        {
+            return new WorkerReply(null, null, HitMemoryLimit: true, Completions: []);
+        }
+        catch (Exception exception)
+        {
+            return new WorkerReply(null, exception.Message, Completions: []);
+        }
+    }
 
     private static WorkerReply Execute(CompiledSpell spell)
     {
         try
         {
-            return new WorkerReply(PlayerExecutor.Execute(spell), null);
+            var result = PlayerExecutor.Execute(spell, out var hitMemoryLimit);
+            return new WorkerReply(result, null, hitMemoryLimit);
+        }
+        catch (OutOfMemoryException)
+        {
+            return MemoryLimitReply;
         }
         catch (Exception exception)
         {

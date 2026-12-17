@@ -344,6 +344,14 @@ internal static class PlayerMessages
         "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.",
         "The spell blew the stack: there is a recursion or a chain that goes too deep.");
 
+    public static readonly LocalizedText UsedTooMuchMemory = new(
+        "O feitiço gastou memória a mais: cria menos coisas, ou coisas mais pequenas.",
+        "The spell used too much memory: create fewer or smaller things.");
+
+    public static readonly LocalizedText SpellTooBigToPrepare = new(
+        "O feitiço é grande demais para ser preparado: simplifica-o.",
+        "The spell is too big to prepare: simplify it.");
+
     public static readonly LocalizedText ResultTooBig = new(
         "O resultado é grande demais.",
         "The result is too big.");

@@ -1,4 +1,3 @@
-using CodeQuest.Core.Running;
 using CodeQuest.Engine;
 using CodeQuest.Web.Components;
 using CodeQuest.Web.Services;
@@ -8,11 +7,13 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddSingleton(new GameContent(Path.Combine(AppContext.BaseDirectory, "content")));
-builder.Services.AddSingleton<ICodeRunner, RoslynCodeRunner>();
+builder.Services.AddCodeRunner();
 builder.Services.AddScoped<UiText>();
+builder.Services.AddScoped<SoundSettings>();
 builder.Services.AddScoped<ProgressStore>();
 
 var app = builder.Build();
+app.Services.GetRequiredService<RoslynCodeRunner>().WarmUp();
 
 if (!app.Environment.IsDevelopment())
 {

@@ -1,0 +1,20 @@
+.sound-toggle {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--stone-600);
+    border-radius: 6px;
+    color: var(--text);
+    cursor: pointer;
+    display: inline-flex;
+    justify-content: center;
+    padding: 0.5rem 0.7rem;
+}
+
+.sound-toggle:hover {
+    background: var(--stone-800);
+}
+
+.sound-toggle[aria-pressed="true"] {
+    color: var(--text-muted, var(--text));
+    opacity: 0.8;
+}

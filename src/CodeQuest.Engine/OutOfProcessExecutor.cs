@@ -39,6 +39,8 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
 
     private static readonly Limits CompileLimits = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5));
     private static readonly Limits RunLimits = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+    // A keystroke is answered in a moment or not at all: 2 s of the runner's CPU time, 10 s of wall-clock, over the whole request.
+    private static readonly Limits CompletionLimits = new(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5));
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
     // How long a runner that broke the protocol gets to exit on its own before it is killed to report on it.
@@ -51,6 +53,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
     private readonly ConcurrentQueue<Worker> _pool = new();
     private readonly HashSet<Worker> _all = [];
     private int _starting;
+    private int _poolStartFailureLogged;
     private bool _disposed;
 
     // The executor every runner built without an explicit one shares, so the process keeps one pool, not one per runner object.
@@ -108,6 +111,104 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         return attempt.NotStarted
             ? throw new InvalidOperationException($"The runner process failed before reading the spell: {attempt.FaultText}")
             : attempt.Result!;
+    }
+
+    // Suggestions for the cursor, computed in a runner like a run is. A keystroke never costs a runner: it only borrows a warm
+    // idle one, and only when another warm one is left for the runs; otherwise the answer is an empty list at once.
+    // Whatever goes wrong (a limit, a dead runner, an engine error, a spell too long) is an empty list, and the runner is
+    // retired as after a run; only cancellation throws.
+    public async Task<IReadOnlyList<CompletionItem>> CompleteAsync(CompletionRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (request.PlayerCode.Length > PlayerCodePrecheck.MaxLength || _disposed)
+        {
+            return [];
+        }
+
+        if (TakeSpareWarm() is not { } worker)
+        {
+            return [];
+        }
+
+        // The borrowed runner finishes its request in the background, bound by the completion limits, and goes back to the
+        // pool by the usual rules; a caller that is superseded (cancelled) is answered at once and costs no process.
+        return await AnswerOn(worker, request).WaitAsync(cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<CompletionItem>> AnswerOn(Worker worker, CompletionRequest request)
+    {
+        try
+        {
+            return await CompleteOn(worker, request, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[CodeQuest] Completion failed and answered nothing: {exception.Message}");
+            return [];
+        }
+    }
+
+    // A warm runner for a completion, only if the pool would still hold one for a run afterwards.
+    private Worker? TakeSpareWarm()
+    {
+        Worker? warm;
+        lock (_gate)
+        {
+            if (_disposed || _pool.Count < 2 || !_pool.TryDequeue(out warm))
+            {
+                return null;
+            }
+        }
+
+        if (!warm.HasExited)
+        {
+            return warm;
+        }
+
+        Discard(warm);
+        Refill();
+        return null;
+    }
+
+    // The runner of the latest completion, so a test can check what became of it.
+    internal int? LastCompletionWorkerId { get; private set; }
+
+    private async Task<IReadOnlyList<CompletionItem>> CompleteOn(Worker worker, CompletionRequest request, CancellationToken cancellationToken)
+    {
+        LastCompletionWorkerId = worker.Id;
+        var reusable = false;
+        try
+        {
+            worker.ClearErrorText();
+            var cpuBefore = worker.CpuTime();
+            var reading = OnItsOwnThread(() => ReadReply(worker.Output, new TaskCompletionSource()));
+            var sending = OnItsOwnThread(() => worker.Send(new WorkerRequest(null, request)));
+            if (!await FinishesInTime(Task.WhenAll(sending, reading), worker.CpuTime, () => worker.HasExited, cpuBefore, CompletionLimits, cancellationToken))
+            {
+                Console.Error.WriteLine("[CodeQuest] A completion went over its limit (runner killed); it answered nothing.");
+                return [];
+            }
+
+            var reply = await reading;
+            if (!await sending || !reply.Started)
+            {
+                Console.Error.WriteLine($"[CodeQuest] A runner died before it answered a completion: {await worker.ExitReportAsync(cancellationToken)}");
+                return [];
+            }
+
+            var answer = reply is { Garbled: false, TooBig: false, Body: { } body } ? WorkerProtocol.ReadReply(body) : null;
+            if (answer?.EngineError is { } engineError)
+            {
+                Console.Error.WriteLine($"[CodeQuest] Completion hit an engine error and answered nothing: {engineError}");
+            }
+
+            reusable = answer is { Completions: not null, HitMemoryLimit: false, EngineError: null } && worker.PrivateBytes() < MaxPrivateBytesToReuse;
+            return answer?.Completions ?? [];
+        }
+        finally
+        {
+            await Retire(worker, reusable, countsAsRun: false);
+        }
     }
 
     // Kills every runner, also the ones in the middle of a run: none of them goes back to the pool afterwards.
@@ -176,6 +277,9 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         worker.Kill();
     }
 
+    // Fills the pool before the first run, so the editor can ask for suggestions from the first keystroke (a completion never starts a runner itself).
+    internal void WarmUp() => Refill();
+
     // Starts runners in the background until the pool (counting the ones still starting) is full again.
     private void Refill()
     {
@@ -213,7 +317,11 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         }
         catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            // Disposed meanwhile, or the process could not start.
+            // Disposed meanwhile, or the process could not start: the run that needs a runner reports it loudly; here it is logged once.
+            if (!_disposed && Interlocked.Exchange(ref _poolStartFailureLogged, 1) == 0)
+            {
+                Console.Error.WriteLine($"[CodeQuest] A warm runner could not start: {exception.Message}");
+            }
         }
         finally
         {
@@ -250,7 +358,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             var cpuBefore = worker.CpuTime();
             var compiled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reading = OnItsOwnThread(() => ReadReply(worker.Output, compiled));
-            var sending = OnItsOwnThread(() => worker.Send(request));
+            var sending = OnItsOwnThread(() => worker.Send(new WorkerRequest(request, null)));
             if (!await FinishesInTime(Task.WhenAll(sending, compiled.Task), worker.CpuTime, () => worker.HasExited, cpuBefore, CompileLimits, cancellationToken))
             {
                 return new Attempt(new CodeRejected(PlayerMessages.SpellTooComplicated, null), false, null);
@@ -281,7 +389,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
 
             var answer = reply.Body is null ? null : WorkerProtocol.ReadReply(reply.Body)
                 ?? throw new InvalidOperationException($"The runner process sent a reply that could not be read: {worker.ErrorText}");
-            reusable = answer is { Result: not null } && worker.PrivateBytes() < MaxPrivateBytesToReuse;
+            reusable = answer is { Result: not null, HitMemoryLimit: false } && worker.PrivateBytes() < MaxPrivateBytesToReuse;
             return new Attempt(ToResult(answer), false, null);
         }
         finally
@@ -346,9 +454,13 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         return true;
     }
 
-    private async Task Retire(Worker worker, bool reusable)
+    private async Task Retire(Worker worker, bool reusable, bool countsAsRun = true)
     {
-        worker.Runs++;
+        if (countsAsRun)
+        {
+            worker.Runs++;
+        }
+
         lock (_gate)
         {
             if (reusable && !_disposed && worker.Runs < MaxRunsPerWorker && _pool.Count < PoolSize)
@@ -464,14 +576,21 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             }
         }
 
-        public static Worker Start(string path) => new(Process.Start(new ProcessStartInfo(path)
+        public static Worker Start(string path)
         {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        })!);
+            var info = new ProcessStartInfo(path)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            // A hard limit on the GC heap (512 MB, hex): a spell that hoards memory gets an OutOfMemoryException in a
+            // moment, instead of paging the machine until the CPU limit stops it.
+            info.Environment["DOTNET_GCHeapHardLimit"] = "0x20000000";
+            return new Worker(Process.Start(info)!);
+        }
 
         public void ClearErrorText()
         {
@@ -482,7 +601,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         }
 
         // A worker that died before reading everything closes the pipe; its exit code and stderr explain why.
-        public bool Send(RunRequest request)
+        public bool Send(WorkerRequest request)
         {
             try
             {
