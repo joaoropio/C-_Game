@@ -26,20 +26,20 @@ internal static class RuntimeErrorExplainer
         var typeInitialization = chain.OfType<TypeInitializationException>().FirstOrDefault();
         if (trip == LoopGuardRewriter.StackTrip && cause is not InsufficientExecutionStackException)
         {
-            return ((RuntimeError)AfterTrip(trip)!) with { Line = AccessLine(typeInitialization, playerLineOffset, playerLineCount) };
+            return AfterTrip(trip, AccessLine(typeInitialization, playerLineOffset, playerLineCount))!;
         }
 
         return Explain(cause, playerLineOffset, playerLineCount, typeInitialization);
     }
 
     // The result when the guard tripped but the validation carried on (it caught the exception), else null.
-    public static RunResult? AfterTrip(int trip) => trip switch
+    public static RunResult? AfterTrip(int trip, int? line = null) => trip switch
     {
         LoopGuardRewriter.LimitTrip => new TimedOut(),
         LoopGuardRewriter.StackTrip => new RuntimeError(
             PlayerMessages.InfiniteRecursion,
             new InsufficientExecutionStackException().Message,
-            null),
+            line),
         _ => null,
     };
 
