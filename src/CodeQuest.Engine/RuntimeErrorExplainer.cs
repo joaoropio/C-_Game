@@ -23,13 +23,13 @@ internal static class RuntimeErrorExplainer
         var cause = chain.FirstOrDefault(exception => exception is InsufficientExecutionStackException)
             ?? chain.FirstOrDefault(exception => exception is not (TargetInvocationException or TypeInitializationException))
             ?? thrown;
+        var typeInitialization = chain.OfType<TypeInitializationException>().FirstOrDefault();
         if (trip == LoopGuardRewriter.StackTrip && cause is not InsufficientExecutionStackException)
         {
-            return AfterTrip(trip)!;
+            return ((RuntimeError)AfterTrip(trip)!) with { Line = AccessLine(typeInitialization, playerLineOffset, playerLineCount) };
         }
 
-        var failedType = chain.OfType<TypeInitializationException>().FirstOrDefault()?.TypeName;
-        return Explain(cause, playerLineOffset, playerLineCount, failedType);
+        return Explain(cause, playerLineOffset, playerLineCount, typeInitialization);
     }
 
     // The result when the guard tripped but the validation carried on (it caught the exception), else null.
@@ -46,8 +46,18 @@ internal static class RuntimeErrorExplainer
     public static RuntimeError Explain(Exception exception, int playerLineOffset, int playerLineCount) =>
         Explain(exception, playerLineOffset, playerLineCount, null);
 
-    private static RuntimeError Explain(Exception exception, int playerLineOffset, int playerLineCount, string? failedType) =>
-        new(ExplanationFor(exception, failedType), MessageOf(exception), PlayerLine(exception, playerLineOffset, playerLineCount));
+    private static RuntimeError Explain(
+        Exception exception, int playerLineOffset, int playerLineCount, TypeInitializationException? typeInitialization) =>
+        new(
+            ExplanationFor(exception, typeInitialization?.TypeName),
+            MessageOf(exception),
+            PlayerLine(exception, playerLineOffset, playerLineCount) ?? AccessLine(typeInitialization, playerLineOffset, playerLineCount));
+
+    // A guard that trips at the entry of a static constructor leaves no player frame in the inner exception;
+    // the TypeInitializationException is thrown at the player's line that first touched the type; the frame of a
+    // method called on that very type (the one whose call started the initialiser) is not that line.
+    private static int? AccessLine(TypeInitializationException? typeInitialization, int playerLineOffset, int playerLineCount) =>
+        typeInitialization is null ? null : PlayerLine(typeInitialization, playerLineOffset, playerLineCount, typeInitialization.TypeName);
 
     private static IEnumerable<Exception> ChainOf(Exception exception)
     {
@@ -85,11 +95,12 @@ internal static class RuntimeErrorExplainer
 
     // The frame that called __LoopGuard.Enter is the function being entered, positioned at its guard
     // (often its opening brace); the useful line is the one that called that function.
-    private static int? PlayerLine(Exception exception, int playerLineOffset, int playerLineCount)
+    private static int? PlayerLine(Exception exception, int playerLineOffset, int playerLineCount, string? failedType = null)
     {
         var frames = new StackTrace(exception, fNeedFileInfo: true).GetFrames();
         return frames
             .Where((_, index) => index == 0 || !IsGuardEntry(frames[index - 1]))
+            .Where(frame => failedType is null || frame.GetMethod()?.DeclaringType?.FullName != failedType)
             .Where(frame => Path.GetFileName(frame.GetFileName()) == PlayerFileName)
             .Select(frame => frame.GetFileLineNumber() - playerLineOffset)
             .Where(line => line >= 1 && line <= playerLineCount)
