@@ -8,7 +8,7 @@ Estado atual: Mundo 1, níveis 1 a 6 (variáveis, operadores, condições, ciclo
 
 - Visual Studio 2026 ou um SDK de .NET que compile projetos `net10.0`. Foi desenvolvido com o SDK 11 que vem com o Visual Studio (não há `global.json`).
 - Runtime .NET 10 (`Microsoft.NETCore.App` e `Microsoft.AspNetCore.App` 10.x) para correr a aplicação e os testes. Vem com a instalação do Visual Studio 2026. Só com o SDK 11 o projeto compila, mas não arranca nem os testes correm.
-- Internet: o editor Monaco é carregado da CDN jsDelivr (versão fixa), por isso o jogo não funciona offline. Os testes E2E também precisam de internet na primeira execução, para descarregar o Chromium.
+- Internet só na primeira compilação: o LibMan restaura o editor Monaco (versão fixa 0.52.2, da CDN jsDelivr) para `src/CodeQuest.Web/wwwroot/lib` (pasta ignorada pelo git). Depois disso o jogo funciona offline, exceto as fontes do Google Fonts, que passam a usar as fontes do sistema. Os testes E2E também precisam de internet na primeira execução, para descarregar o Chromium.
 
 ## Como correr
 

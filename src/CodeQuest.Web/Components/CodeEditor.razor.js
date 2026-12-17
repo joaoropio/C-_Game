@@ -1,4 +1,4 @@
-const monacoRoot = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min";
+const monacoRoot = `${location.origin}/lib/monaco-editor/min`;
 const monacoBase = `${monacoRoot}/vs`;
 
 let monacoPromise;
