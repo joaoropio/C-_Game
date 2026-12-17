@@ -2,7 +2,7 @@
 @inject SoundSettings Sound
 @inject UiText Ui
 
-<button type="button" class="sound-toggle" aria-pressed="@(Sound.Enabled ? "false" : "true")" aria-label="@Label" title="@Label"
+<button type="button" class="sound-toggle" aria-pressed="@(Sound.Enabled ? "false" : "true")" aria-label="@Label"
         @onclick="() => Sound.SetAsync(!Sound.Enabled)">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" />
