@@ -57,7 +57,7 @@ Jogo web em que o jogador avança numa masmorra escrevendo código C#. Cada sala
 - Progresso guardado em `localStorage` (sem contas nem base de dados).
 - Dicas grátis no Mundo 1 (não tiram estrelas). Opção de ver a solução após 3 tentativas falhadas (o nível fica sem estrelas).
 - Estrelas por nível: 1 por passar; 2 sem dicas (só conta a partir do Mundo 2; no Mundo 1 passar já dá 2); 3 se a solução tiver no máximo N instruções, contadas pelo Roslyn, com N definido no `level.json`.
-- Animações simples (porta abre, herói avança). Sem som.
+- Animações simples (porta abre, herói avança). Som curto sintetizado no browser (passar, falhar, estrelas), com botão para desligar guardado em `localStorage`.
 - Visual próprio (sem arte de outros jogos).
 
 ### Grimório (documentação dentro do jogo)

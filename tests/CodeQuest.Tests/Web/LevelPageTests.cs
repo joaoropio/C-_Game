@@ -22,6 +22,7 @@ public sealed class LevelPageTests : BunitContext
     private readonly FakeRunner runner = new();
     private readonly BunitJSModuleInterop editor;
     private readonly BunitJSModuleInterop tabKeysModule;
+    private readonly BunitJSModuleInterop soundModule;
     private readonly JSRuntimeInvocationHandler trapTabKeys;
     private PlayerProgress progress = new();
 
@@ -39,6 +40,8 @@ public sealed class LevelPageTests : BunitContext
         tabKeysModule = JSInterop.SetupModule("./Components/Pages/LevelPage.razor.js");
         trapTabKeys = tabKeysModule.SetupVoid("trapTabKeys", _ => true);
         trapTabKeys.SetVoidResult();
+        soundModule = JSInterop.SetupModule("./sound.js");
+        soundModule.SetupVoid("play", _ => true).SetVoidResult();
     }
 
     private Level First => content.Levels[0];
@@ -927,6 +930,107 @@ public sealed class LevelPageTests : BunitContext
 
         Assert.Contains(First.Story.En, cut.Find(".story").TextContent);
         Assert.Contains("Cast spell", cut.Find("button.run").TextContent);
+    }
+
+    // Sounds continue on the renderer's dispatcher, so poll with an await instead of blocking it with WaitForAssertion.
+    private async Task<string[]> PlayedSoundsAsync(int expected)
+    {
+        for (var attempt = 0; attempt < 50 && PlayedSounds().Length < expected; attempt++)
+        {
+            await Task.Delay(100);
+        }
+
+        return PlayedSounds();
+    }
+
+    private string[] PlayedSounds() =>
+        soundModule.Invocations["play"].Select(call => (string)call.Arguments[0]!).ToArray();
+
+    [Fact]
+    public async Task Run_Passed_PlaysPassThenOneStarPerStar()
+    {
+        var cut = await RenderLevelAsync(First);
+
+        await RunAsync(cut, new Passed(First.MaxStatementsForThreeStars, []));
+
+        Assert.Equal(["pass", "star", "star", "star"], await PlayedSoundsAsync(4));
+    }
+
+    [Fact]
+    public async Task Run_Passed_OneStar_PlaysPassThenOneStar()
+    {
+        CompleteAllBefore(Last);
+        var cut = await RenderLevelAsync(Last);
+
+        await RunAsync(cut, new Passed(First.MaxStatementsForThreeStars + 100, []));
+
+        var stars = Saved().StarsFor(Last.Id);
+        await PlayedSoundsAsync(1 + stars);
+        await Task.Delay(300);
+        Assert.Equal(["pass", .. Enumerable.Repeat("star", stars)], PlayedSounds());
+    }
+
+    public static TheoryData<RunResult> FailureResults => new()
+    {
+        new ChecksFailed([]),
+        new CompilationFailed([]),
+        new CodeRejected(new LocalizedText("Proibido.", "Forbidden."), 4),
+        new RuntimeError(new LocalizedText("Falhou.", "Failed."), "boom", 1),
+        new TimedOut(),
+    };
+
+    [Theory]
+    [MemberData(nameof(FailureResults))]
+    public async Task Run_Failure_PlaysFail(RunResult failure)
+    {
+        var cut = await RenderLevelAsync(First);
+
+        await RunAsync(cut, failure);
+
+        Assert.Equal(["fail"], await PlayedSoundsAsync(1));
+    }
+
+    [Fact]
+    public async Task Run_ServerBusy_PlaysNothing()
+    {
+        var cut = await RenderLevelAsync(First);
+
+        await RunAsync(cut, new ServerBusy());
+        await Task.Delay(300);
+
+        Assert.DoesNotContain(JSInterop.Invocations, call => call.Identifier == "play");
+        Assert.Empty(PlayedSounds());
+    }
+
+    [Fact]
+    public async Task Run_Passed_WhenSoundIsOff_PlaysNothing()
+    {
+        var cut = await RenderLevelAsync(First);
+        await cut.InvokeAsync(() => Services.GetRequiredService<SoundSettings>().SetAsync(false));
+
+        await RunAsync(cut, new Passed(1, []));
+        await Task.Delay(300);
+
+        Assert.Empty(PlayedSounds());
+    }
+
+    [Fact]
+    public async Task Render_PlaysNothing()
+    {
+        await RenderLevelAsync(First);
+
+        Assert.DoesNotContain(JSInterop.Invocations, call => call.Identifier == "play");
+    }
+
+    [Fact]
+    public async Task Run_Passed_WhenSoundModuleFails_PageStillWorks()
+    {
+        soundModule.SetupVoid("play", _ => true).SetException(new JSException("no audio"));
+        var cut = await RenderLevelAsync(First);
+
+        await RunAsync(cut, new Passed(1, []));
+
+        Assert.NotEmpty(cut.FindAll(".victory"));
     }
 
     private sealed class FakeRunner : ICodeRunner

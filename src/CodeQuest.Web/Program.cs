@@ -9,6 +9,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddSingleton(new GameContent(Path.Combine(AppContext.BaseDirectory, "content")));
 builder.Services.AddCodeRunner();
 builder.Services.AddScoped<UiText>();
+builder.Services.AddScoped<SoundSettings>();
 builder.Services.AddScoped<ProgressStore>();
 
 var app = builder.Build();

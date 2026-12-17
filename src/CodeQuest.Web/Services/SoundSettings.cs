@@ -1,0 +1,60 @@
+using Microsoft.JSInterop;
+
+namespace CodeQuest.Web.Services;
+
+public sealed class SoundSettings(IJSRuntime js)
+{
+    private const string StorageKey = "cq.sound";
+    private const string ModulePath = "./sound.js";
+
+    private IJSObjectReference? module;
+
+    public bool Enabled { get; private set; } = true;
+
+    public event Action? Changed;
+
+    public async Task LoadAsync()
+    {
+        try
+        {
+            var saved = await js.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            Enabled = saved != "off";
+            Changed?.Invoke();
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+        }
+    }
+
+    public async Task SetAsync(bool enabled)
+    {
+        Enabled = enabled;
+        Changed?.Invoke();
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.setItem", StorageKey, enabled ? "on" : "off");
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+        }
+    }
+
+    // The module reference lives and dies with the circuit, so it needs no disposal.
+    // Sound is decoration: a missing AudioContext, a failed import or a closed circuit must never reach the page.
+    public async Task PlayAsync(string name)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        try
+        {
+            module ??= await js.InvokeAsync<IJSObjectReference>("import", ModulePath);
+            await module.InvokeVoidAsync("play", name);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+        }
+    }
+}

@@ -453,6 +453,54 @@ public class GameJourneyTests(GameServerFixture server)
     }
 
 
+    [Fact]
+    public async Task Sound_MutedChoiceSurvivesReload()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await page.GotoAsync(server.BaseUrl);
+        var toggle = page.Locator("button.sound-toggle");
+        await Expect(toggle).ToHaveAttributeAsync("aria-label", "Som ligado", new() { Timeout = Timeout });
+        await toggle.ClickAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-label", "Som desligado", new() { Timeout = Timeout });
+        await Expect(toggle).ToHaveAttributeAsync("aria-pressed", "false");
+
+        await page.ReloadAsync();
+
+        await Expect(page.Locator("button.sound-toggle")).ToHaveAttributeAsync("aria-label", "Som desligado", new() { Timeout = Timeout });
+        await Expect(page.Locator("button.sound-toggle")).ToHaveAttributeAsync("aria-pressed", "false");
+    }
+
+    [Fact]
+    public async Task Sound_NothingPlaysOnLoad_OnlyAfterARun()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync(
+            """
+            window.__audioContexts = 0;
+            const node = () => ({ connect: target => target, start() {}, stop() {}, frequency: { setValueAtTime() {} }, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } });
+            window.AudioContext = class {
+                constructor() { window.__audioContexts++; this.state = "running"; this.currentTime = 0; this.destination = {}; }
+                createOscillator() { return node(); }
+                createGain() { return node(); }
+                resume() { return Promise.resolve(); }
+            };
+            """);
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.WaitForTimeoutAsync(500);
+
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.__audioContexts"));
+
+        await TypeCodeAsync(page, Level1Solution);
+        await RunAsync(page);
+        await Expect(page.Locator(".victory")).ToBeInViewportAsync(new() { Timeout = Timeout });
+
+        await page.WaitForFunctionAsync("() => window.__audioContexts === 1", null, new PageWaitForFunctionOptions { Timeout = Timeout });
+    }
+
     private async Task OpenLevelAsync(IPage page, string levelId)
     {
         await page.GotoAsync($"{server.BaseUrl}/level/{levelId}");

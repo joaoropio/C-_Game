@@ -24,7 +24,7 @@ public sealed class MainLayoutTests : BunitContext
 
         var cut = Render<MainLayout>(parameters => parameters.Add(layout => layout.Body, "<p id=\"page\">page</p>"));
 
-        cut.WaitForAssertion(() => JSInterop.VerifyInvoke("localStorage.getItem", calledTimes: 2));
+        cut.WaitForAssertion(() => JSInterop.VerifyInvoke("localStorage.getItem", calledTimes: 3));
         Assert.Empty(cut.FindAll("[role=alert]"));
     }
 

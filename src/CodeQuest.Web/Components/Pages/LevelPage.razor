@@ -4,6 +4,7 @@
 @implements IAsyncDisposable
 @inject GameContent Content
 @inject UiText Ui
+@inject SoundSettings Sound
 @inject ProgressStore Store
 @inject ICodeRunner Runner
 @inject NavigationManager Navigation
@@ -176,6 +177,7 @@
     private ElementReference runButton;
     private ElementReference resultBlock;
     private CancellationTokenSource? runCancellation;
+    private static readonly TimeSpan StarInterval = TimeSpan.FromMilliseconds(150);
 
     [Parameter]
     public string Id { get; set; } = "";
@@ -287,6 +289,7 @@
             {
                 result = outcome;
                 await ApplyResultAsync(current, progress, activeEditor, outcome);
+                _ = PlayResultSoundsAsync(current.Id, outcome, earnedStars ?? 0);
                 if (!cancellation.IsCancellationRequested)
                 {
                     focusVictoryPending = outcome is Passed;
@@ -304,6 +307,33 @@
                 runCancellation = null;
                 running = false;
             }
+        }
+    }
+
+    // Fire and forget: the victory dialog opens while the arpeggio and the stars play.
+    private async Task PlayResultSoundsAsync(string levelId, RunResult outcome, int stars)
+    {
+        switch (outcome)
+        {
+            case ServerBusy:
+                return;
+            case Passed:
+                await Sound.PlayAsync("pass");
+                for (var star = 0; star < stars; star++)
+                {
+                    await Task.Delay(StarInterval);
+                    if (disposed || loadedId != levelId)
+                    {
+                        return;
+                    }
+
+                    await Sound.PlayAsync("star");
+                }
+
+                return;
+            default:
+                await Sound.PlayAsync("fail");
+                return;
         }
     }
 
