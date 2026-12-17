@@ -397,5 +397,35 @@ public class CompletionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.CompleteAsync(At(MethodTemplate, "|"), cancelled.Token));
     }
 
+    // Typing fast supersedes completions all the time: each superseded caller is answered at once, the borrowed runner
+    // finishes in the background and goes back to the pool, and no process is started or killed for it.
+    [Fact]
+    public async Task ThroughRunner_SupersededCompletions_RestartNoRunner()
+    {
+        using var executor = new OutOfProcessExecutor();
+        var runner = await WarmRunnerAsync(executor);
+        var before = executor.WorkerIds.Order().ToList();
+
+        for (var i = 0; i < 6; i++)
+        {
+            using var superseded = new CancellationTokenSource();
+            var pending = runner.CompleteAsync(At(MethodTemplate, "var l = new List<int>();\nl.|"), superseded.Token);
+            await Task.Delay(20);
+            await superseded.CancelAsync();
+            try
+            {
+                await pending;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        await executor.WaitUntilPoolIsWarmAsync();
+
+        Assert.Equal(before, executor.WorkerIds.Order().ToList());
+        Assert.IsType<Passed>(await RunAgain(runner));
+    }
+
     private static string Repeat(string text, int times) => new StringBuilder().Insert(0, text, times).ToString();
 }

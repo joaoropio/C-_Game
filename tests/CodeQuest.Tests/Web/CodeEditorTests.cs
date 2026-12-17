@@ -299,4 +299,5 @@ public sealed class CodeEditorTests : BunitContext
 
             return [new CompletionItem("Add", CompletionKind.Method, "void List<int>.Add(int item)")];
         }
-    }}
+    }
+}

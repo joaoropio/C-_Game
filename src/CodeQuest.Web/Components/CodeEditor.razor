@@ -37,13 +37,13 @@
     [JSInvokable]
     public async Task<CompletionItem[]> CompleteAsync(string code, int line, int column)
     {
-        if (Completion is not { } context)
+        if (disposed || Completion is not { } context)
         {
             return [];
         }
 
         var current = new CancellationTokenSource();
-        Interlocked.Exchange(ref completionCancellation, current)?.Cancel();
+        CancelAndDispose(Interlocked.Exchange(ref completionCancellation, current));
         try
         {
             var items = await Completer.CompleteAsync(
@@ -54,6 +54,20 @@
         {
             return [];
         }
+        finally
+        {
+            // Still the latest request: nobody else owns the source, so it is released here; a newer call releases the one it replaced.
+            if (Interlocked.CompareExchange(ref completionCancellation, null, current) == current)
+            {
+                current.Dispose();
+            }
+        }
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? source)
+    {
+        source?.Cancel();
+        source?.Dispose();
     }
 
     public async Task<string> GetCodeAsync() =>
@@ -133,7 +147,7 @@
     {
         disposed = true;
         ready.TrySetResult(false);
-        Interlocked.Exchange(ref completionCancellation, null)?.Cancel();
+        CancelAndDispose(Interlocked.Exchange(ref completionCancellation, null));
         var released = module;
         var id = editorId;
         module = null;

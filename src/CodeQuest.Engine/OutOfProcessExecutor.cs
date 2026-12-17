@@ -53,6 +53,7 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
     private readonly ConcurrentQueue<Worker> _pool = new();
     private readonly HashSet<Worker> _all = [];
     private int _starting;
+    private int _poolStartFailureLogged;
     private bool _disposed;
 
     // The executor every runner built without an explicit one shares, so the process keeps one pool, not one per runner object.
@@ -124,17 +125,24 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
             return [];
         }
 
+        if (TakeSpareWarm() is not { } worker)
+        {
+            return [];
+        }
+
+        // The borrowed runner finishes its request in the background, bound by the completion limits, and goes back to the
+        // pool by the usual rules; a caller that is superseded (cancelled) is answered at once and costs no process.
+        return await AnswerOn(worker, request).WaitAsync(cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<CompletionItem>> AnswerOn(Worker worker, CompletionRequest request)
+    {
         try
         {
-            return TakeSpareWarm() is { } worker ? await CompleteOn(worker, request, cancellationToken) : [];
+            return await CompleteOn(worker, request, CancellationToken.None);
         }
         catch (Exception exception)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(cancellationToken);
-            }
-
             Console.Error.WriteLine($"[CodeQuest] Completion failed and answered nothing: {exception.Message}");
             return [];
         }
@@ -309,7 +317,11 @@ internal sealed class OutOfProcessExecutor(string? workerPath = null, TimeSpan? 
         }
         catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            // Disposed meanwhile, or the process could not start.
+            // Disposed meanwhile, or the process could not start: the run that needs a runner reports it loudly; here it is logged once.
+            if (!_disposed && Interlocked.Exchange(ref _poolStartFailureLogged, 1) == 0)
+            {
+                Console.Error.WriteLine($"[CodeQuest] A warm runner could not start: {exception.Message}");
+            }
         }
         finally
         {

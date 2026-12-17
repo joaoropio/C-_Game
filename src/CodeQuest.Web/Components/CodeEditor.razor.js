@@ -8,7 +8,7 @@ const editors = new Map();
 const completionTargets = new Map();
 let providerRegistered = false;
 
-// Indexed by CompletionKind (the enum travels as its number): Keyword, Local, Parameter, Field, Property, Method, Event, Type, Namespace, EnumMember.
+// Indexed by CompletionKind (CompletionItem.cs pins the numbers): Keyword, Local, Parameter, Field, Property, Method, Event, Type, Namespace, EnumMember.
 const itemKinds = ["Keyword", "Variable", "Variable", "Field", "Property", "Method", "Event", "Class", "Module", "EnumMember"];
 
 function registerCompletionProvider(monaco) {

@@ -252,8 +252,10 @@ public class GameJourneyTests(GameServerFixture server)
         await page.Keyboard.TypeAsync(".");
 
         await Expect(page.Locator(".suggest-widget.visible")).ToBeVisibleAsync(new() { Timeout = Timeout });
-        await Expect(page.Locator(".suggest-widget.visible .monaco-list-row", new() { HasText = "Add" }).First)
-            .ToBeVisibleAsync(new() { Timeout = Timeout });
+        var add = page.Locator(".suggest-widget.visible .monaco-list-row", new() { HasText = "Add" }).First;
+        await Expect(add).ToBeVisibleAsync(new() { Timeout = Timeout });
+        // A method (kind 5) is drawn with the method icon: the kind survives the trip from the engine to Monaco.
+        await Expect(add.Locator(".codicon-symbol-method")).ToBeAttachedAsync(new() { Timeout = Timeout });
     }
 
     [Fact]
@@ -266,7 +268,13 @@ public class GameJourneyTests(GameServerFixture server)
         await page.Locator(".monaco-editor .view-lines").ClickAsync();
         await page.Keyboard.PressAsync("Control+A");
         await page.Keyboard.PressAsync("Delete");
-        await page.Keyboard.TypeAsync(Level1Solution, new() { Delay = 5 });
+        await page.Keyboard.TypeAsync("string name = \"Merlin\";\nint health = 100;\ndouble mana = 50.5;\nbool isAlive = true;\nCon", new() { Delay = 5 });
+        await page.Keyboard.PressAsync("Control+Space");
+        await Expect(page.Locator(".suggest-widget.visible")).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("Backspace");
+        await page.Keyboard.PressAsync("Backspace");
+        await page.Keyboard.PressAsync("Backspace");
         await RunAsync(page);
 
         await Expect(page.Locator(".victory[role=dialog]")).ToBeVisibleAsync(new() { Timeout = Timeout });

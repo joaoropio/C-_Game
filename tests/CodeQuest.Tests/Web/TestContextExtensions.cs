@@ -1,6 +1,4 @@
 using Bunit;
-using CodeQuest.Core.Running;
-using CodeQuest.Engine;
 using CodeQuest.Web.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,9 +19,7 @@ internal static class TestContextExtensions
     public static void AddGameServicesWithoutStorage(this BunitContext context)
     {
         context.Services.AddSingleton(LoadContent());
-        context.Services.AddSingleton<RoslynCodeRunner>();
-        context.Services.AddSingleton<ICodeRunner>(services => services.GetRequiredService<RoslynCodeRunner>());
-        context.Services.AddSingleton<ICodeCompleter>(services => services.GetRequiredService<RoslynCodeRunner>());
+        context.Services.AddCodeRunner();
         context.Services.AddScoped<UiText>();
         context.Services.AddScoped<ProgressStore>();
     }
