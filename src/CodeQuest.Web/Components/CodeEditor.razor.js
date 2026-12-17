@@ -70,8 +70,16 @@ function enableKeyboardExit(monaco, editor) {
         disarm();
         neighbourOutside(editor.getDomNode(), direction)?.focus();
     };
-    const widgetsClosed = "!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inlineSuggestionVisible";
-    editor.addCommand(monaco.KeyCode.Escape, () => armed.set(true), widgetsClosed);
+    const widgetsClosed = "!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inlineSuggestionVisible && !inSnippetMode && !editorHoverVisible && !codeActionMenuVisible";
+    editor.addCommand(monaco.KeyCode.Escape, () => {
+        // Keep Monaco's own Escape behaviour (drop extra cursors, collapse the selection), then arm.
+        if (editor.getSelections().length > 1) {
+            editor.trigger("code-quest", "removeSecondaryCursors", null);
+        } else if (!editor.getSelection().isEmpty()) {
+            editor.setPosition(editor.getPosition());
+        }
+        armed.set(true);
+    }, widgetsClosed);
     editor.addCommand(monaco.KeyCode.Tab, () => leave(1), "codeQuestLeaveArmed");
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Tab, () => leave(-1), "codeQuestLeaveArmed");
     editor.onKeyDown(event => {

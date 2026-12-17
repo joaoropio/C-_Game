@@ -326,6 +326,88 @@ public class GameJourneyTests(GameServerFixture server)
             new PageWaitForFunctionOptions { Timeout = Timeout });
         await Expect(editor).ToBeFocusedAsync(new() { Timeout = Timeout });
     }
+    [Fact]
+    public async Task Editor_LeaveHint_IsVisibleAndDescribesTheTextarea()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+
+        var hint = page.Locator("p.code-editor-hint");
+        await Expect(hint).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await Expect(hint).ToBeInViewportAsync(new() { Timeout = Timeout });
+        var hintId = await hint.GetAttributeAsync("id");
+        await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Editor content" }))
+            .ToHaveAttributeAsync("aria-describedby", hintId!, new() { Timeout = Timeout });
+    }
+
+    [Fact]
+    public async Task Editor_EscapeThenShiftTab_MovesFocusToPreviousElement()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("Shift+Tab");
+
+        var movedBefore = await page.EvaluateAsync<bool>(
+            """
+            () => {
+                const active = document.activeElement;
+                const editor = document.querySelector('.monaco-editor');
+                return !editor.contains(active) && !!(editor.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
+            }
+            """);
+        Assert.True(movedBefore);
+    }
+
+    [Fact]
+    public async Task Editor_EscapeThenLetterThenTab_Indents()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.PressAsync("Delete");
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("a");
+        await page.Keyboard.PressAsync("Tab");
+
+        await page.WaitForFunctionAsync(
+            "() => monaco.editor.getEditors()[0].getValue() === 'a   '",
+            null,
+            new PageWaitForFunctionOptions { Timeout = Timeout });
+        await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Editor content" })).ToBeFocusedAsync(new() { Timeout = Timeout });
+    }
+
+    [Fact]
+    public async Task Editor_FindThenEscapeThenTab_StillIndents()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+
+        await OpenLevelAsync(page, "01-variables");
+        await page.Locator(".monaco-editor .view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.PressAsync("Delete");
+        await page.Keyboard.PressAsync("Control+F");
+        await Expect(page.Locator(".monaco-editor .find-widget.visible")).ToBeVisibleAsync(new() { Timeout = Timeout });
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.Locator(".monaco-editor .find-widget.visible")).ToHaveCountAsync(0, new() { Timeout = Timeout });
+        await page.Keyboard.PressAsync("Tab");
+
+        await page.WaitForFunctionAsync(
+            "() => monaco.editor.getEditors()[0].getValue() === '    '",
+            null,
+            new PageWaitForFunctionOptions { Timeout = Timeout });
+        await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Editor content" })).ToBeFocusedAsync(new() { Timeout = Timeout });
+    }
+
 
     private async Task OpenLevelAsync(IPage page, string levelId)
     {

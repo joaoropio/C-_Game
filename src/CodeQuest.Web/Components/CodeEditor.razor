@@ -2,12 +2,17 @@
 @inject IJSRuntime Js
 @inject UiText Ui
 
-<div class="code-editor" @ref="host"></div>
-<p class="code-editor-hint" id="@hintId">@Ui["editor.leaveHint"]</p>
-@if (loadFailed)
-{
-    <p class="code-editor-error" role="alert">@Ui["editor.loadFailed"]</p>
-}
+<div class="code-editor-root">
+    <div class="code-editor" @ref="host"></div>
+    @if (loadFailed)
+    {
+        <p class="code-editor-error" role="alert">@Ui["editor.loadFailed"]</p>
+    }
+    else
+    {
+        <p class="code-editor-hint" id="@hintId">@Ui["editor.leaveHint"]</p>
+    }
+</div>
 
 @code {
     private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);

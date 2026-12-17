@@ -183,6 +183,7 @@ public sealed class CodeEditorTests : BunitContext
 
         cut.WaitForAssertion(() =>
             Assert.Contains("Não foi possível carregar o editor", cut.Find(".code-editor-error").TextContent));
+        Assert.Empty(cut.FindAll(".code-editor-hint"));
     }
 
     [Fact]
