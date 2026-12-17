@@ -33,6 +33,7 @@ public sealed class LevelPageTests : BunitContext
         editor.SetupVoid("insert", _ => true).SetVoidResult();
         editor.SetupVoid("setErrors", _ => true).SetVoidResult();
         editor.SetupVoid("dispose", _ => true).SetVoidResult();
+        JSInterop.SetupModule("./Components/Pages/LevelPage.razor.js").SetupVoid("trapTabKeys", _ => true).SetVoidResult();
     }
 
     private Level First => content.Levels[0];

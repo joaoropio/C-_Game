@@ -260,6 +260,39 @@ public class GameJourneyTests(GameServerFixture server)
         await Expect(suggestWidget).ToBeVisibleAsync(new() { Timeout = Timeout });
     }
 
+    [Fact]
+    public async Task LevelTabs_HomeAndEnd_MoveSelectionWithoutScrolling()
+    {
+        await using var context = await server.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(800, 500);
+
+        await OpenLevelAsync(page, "01-variables");
+        var story = page.GetByRole(AriaRole.Tab, new() { Name = "História" });
+        var hints = page.GetByRole(AriaRole.Tab, new() { Name = "Dicas" });
+        var concept = page.GetByRole(AriaRole.Tab, new() { Name = "Conceito" });
+
+        // Precondition: the page really scrolls, otherwise scrollY == 200 proves nothing.
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollHeight - innerHeight > 400"));
+        await page.EvaluateAsync("window.scrollTo(0, 200)");
+        await story.FocusAsync();
+
+        await page.Keyboard.PressAsync("End");
+        await Expect(hints).ToHaveAttributeAsync("aria-selected", "true", new() { Timeout = Timeout });
+        await Expect(hints).ToBeFocusedAsync(new() { Timeout = Timeout });
+        Assert.Equal(200, await page.EvaluateAsync<int>("Math.round(window.scrollY)"));
+
+        await page.Keyboard.PressAsync("Home");
+        await Expect(story).ToHaveAttributeAsync("aria-selected", "true", new() { Timeout = Timeout });
+        await Expect(story).ToBeFocusedAsync(new() { Timeout = Timeout });
+        Assert.Equal(200, await page.EvaluateAsync<int>("Math.round(window.scrollY)"));
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(concept).ToHaveAttributeAsync("aria-selected", "true", new() { Timeout = Timeout });
+        await Expect(concept).ToBeFocusedAsync(new() { Timeout = Timeout });
+        Assert.Equal(200, await page.EvaluateAsync<int>("Math.round(window.scrollY)"));
+    }
+
     private async Task OpenLevelAsync(IPage page, string levelId)
     {
         await page.GotoAsync($"{server.BaseUrl}/level/{levelId}");

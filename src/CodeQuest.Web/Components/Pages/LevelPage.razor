@@ -1,12 +1,13 @@
 @page "/level/{Id}"
 @using CodeQuest.Core.Levels
 @using CodeQuest.Core.Progress
-@implements IDisposable
+@implements IAsyncDisposable
 @inject GameContent Content
 @inject UiText Ui
 @inject ProgressStore Store
 @inject ICodeRunner Runner
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 
 @if (level is not null && Store.Current is { } progress)
 {
@@ -25,7 +26,7 @@
                 <div class="parchment-body">
                     <h1>@level.Title.Get(Ui.Language)</h1>
 
-                    <div class="tabs" role="tablist" aria-label="@Ui["level.tabs"]" @onkeydown="OnTabKeyDown">
+                    <div class="tabs" role="tablist" @ref="tabList" aria-label="@Ui["level.tabs"]" @onkeydown="OnTabKeyDown">
                         @foreach (var tab in Tabs)
                         {
                             var index = (int)tab;
@@ -185,6 +186,9 @@
 
     private static readonly LevelTab[] Tabs = [LevelTab.Story, LevelTab.Concept, LevelTab.Hints];
 
+    private ElementReference tabList;
+    private IJSObjectReference? tabKeys;
+    private bool tabKeysRequested;
     private readonly ElementReference[] tabButtons = new ElementReference[Tabs.Length];
 
     private string TabLabel(LevelTab tab) => tab switch
@@ -225,11 +229,23 @@
         RedirectIfUnavailable();
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         runCancellation?.Cancel();
         Ui.Changed -= OnChanged;
         Store.Changed -= OnStoreChanged;
+        var released = tabKeys;
+        tabKeys = null;
+        if (released is not null)
+        {
+            try
+            {
+                await released.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
     }
 
     private void RedirectIfUnavailable()
@@ -325,6 +341,19 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (tabKeys is null && !tabKeysRequested && level is not null && Store.Current is not null)
+        {
+            tabKeysRequested = true;
+            try
+            {
+                tabKeys = await Js.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/LevelPage.razor.js");
+                await tabKeys.InvokeVoidAsync("trapTabKeys", tabList);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
         if (focusVictoryPending)
         {
             focusVictoryPending = false;
