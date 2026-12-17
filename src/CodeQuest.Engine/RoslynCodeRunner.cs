@@ -5,7 +5,7 @@ namespace CodeQuest.Engine;
 
 // The server only checks the length of the player's text. Reading it (precheck, parse, static checks, statement
 // count, compile) and running it all happen in a runner process, which the executor kills when it runs out of time.
-public sealed class RoslynCodeRunner : ICodeRunner
+public sealed class RoslynCodeRunner : ICodeRunner, ICodeCompleter
 {
     internal const string ValidationTypeName = "Validation";
     internal const string ValidationMethodName = "Run";
@@ -27,4 +27,7 @@ public sealed class RoslynCodeRunner : ICodeRunner
         return PlayerCodePrecheck.CheckLength(request.PlayerCode)
             ?? await _executor.ExecuteAsync(request, cancellationToken);
     }
+
+    public Task<IReadOnlyList<CompletionItem>> CompleteAsync(CompletionRequest request, CancellationToken cancellationToken) =>
+        _executor.CompleteAsync(request, cancellationToken);
 }

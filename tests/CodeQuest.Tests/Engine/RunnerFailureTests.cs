@@ -234,9 +234,9 @@ public sealed class RunnerFailureTests : IDisposable
     public void Host_AfterARunThatHitTheMemoryLimit_ExitsWithoutReadingTheNextRequest()
     {
         var input = new MemoryStream();
-        WorkerProtocol.WriteRequest(input, new RunRequest(Template, "throw new OutOfMemoryException();", Validation));
+        WorkerProtocol.WriteRequest(input, new WorkerRequest(new RunRequest(Template, "throw new OutOfMemoryException();", Validation), null));
         var firstRequestEnd = input.Position;
-        WorkerProtocol.WriteRequest(input, new RunRequest(Template, "return \"ok\";", Validation));
+        WorkerProtocol.WriteRequest(input, new WorkerRequest(new RunRequest(Template, "return \"ok\";", Validation), null));
         input.Position = 0;
         var output = new MemoryStream();
         var console = Console.Out;

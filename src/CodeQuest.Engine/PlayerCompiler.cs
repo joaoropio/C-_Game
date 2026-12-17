@@ -54,17 +54,28 @@ internal sealed partial class PlayerCompiler
 
     private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(LoadReferences);
 
-    public CompileOutcome Compile(RunRequest request)
+    // The player's text as the compiler first reads it: the template with the player's code at the marker, plus the level's
+    // validation, the loop guard and the implicit usings. Completion binds the very same sources.
+    internal sealed record WrittenSource(
+        SyntaxTree Written,
+        SyntaxTree ValidationTree,
+        SyntaxTree[] OtherTrees,
+        CSharpCompilation Compilation,
+        int MarkerIndex,
+        int PlayerLineCount,
+        PlayerScopeKind Scope);
+
+    internal static WrittenSource BuildWritten(string template, string playerCode, string validationSource, int world)
     {
-        var templateLines = request.Template.ReplaceLineEndings("\n").Split('\n');
+        var templateLines = template.ReplaceLineEndings("\n").Split('\n');
         var markerIndex = Array.FindIndex(templateLines, PlayerCodeMarker.IsMarkerLine);
-        var scope = PlayerScope.Of(request.Template);
-        var playerLineCount = request.PlayerCode.ReplaceLineEndings("\n").Split('\n').Length;
+        var scope = PlayerScope.Of(template);
+        var playerLineCount = playerCode.ReplaceLineEndings("\n").Split('\n').Length;
         var source = string.Join(
             "\n",
-            templateLines[..markerIndex].Append(request.PlayerCode).Concat(templateLines[(markerIndex + 1)..]));
+            templateLines[..markerIndex].Append(playerCode).Concat(templateLines[(markerIndex + 1)..]));
 
-        var validationTree = CSharpSyntaxTree.ParseText(request.ValidationSource, path: "validation.cs", encoding: Encoding.UTF8);
+        var validationTree = CSharpSyntaxTree.ParseText(validationSource, path: "validation.cs", encoding: Encoding.UTF8);
         var guardTree = CSharpSyntaxTree.ParseText(LoopGuardRewriter.GuardSource, path: "loopguard.cs", encoding: Encoding.UTF8);
         var usingsTree = CSharpSyntaxTree.ParseText(ImplicitUsingsSource, path: "usings.cs", encoding: Encoding.UTF8);
         SyntaxTree[] otherTrees = [validationTree, guardTree, usingsTree];
@@ -72,7 +83,14 @@ internal sealed partial class PlayerCompiler
         // The player's own code is checked and diagnosed exactly as written, so that error
         // lines and columns are never shifted by the guards that are injected afterwards.
         var written = CSharpSyntaxTree.ParseText(source, path: "player.cs", encoding: Encoding.UTF8);
-        var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
+        var compilation = CreateCompilation(otherTrees.Prepend(written), world);
+        return new WrittenSource(written, validationTree, otherTrees, compilation, markerIndex, playerLineCount, scope);
+    }
+
+    public CompileOutcome Compile(RunRequest request)
+    {
+        var (written, validationTree, otherTrees, writtenCompilation, markerIndex, playerLineCount, scope) =
+            BuildWritten(request.Template, request.PlayerCode, request.ValidationSource, request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
         var rejected = PlayerMemberChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount, scope, request.World)

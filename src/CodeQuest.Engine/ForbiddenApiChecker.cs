@@ -90,7 +90,7 @@ internal static class ForbiddenApiChecker
             }
 
             var symbol = model.GetSymbolInfo(name).Symbol;
-            if (symbol is not null && !IsAllowed(symbol))
+            if (symbol is not null && IsForbidden(symbol))
             {
                 var playerLine = line + 1 - playerLineOffset;
                 return new CodeRejected(PlayerMessages.ForbiddenSpell(symbol.ToDisplayString(), playerLine), playerLine);
@@ -98,6 +98,16 @@ internal static class ForbiddenApiChecker
         }
 
         return null;
+    }
+
+    // The one rule behind both the run check and the editor's suggestions: a symbol the player may not use.
+    internal static bool IsForbidden(ISymbol symbol) => !IsAllowed(symbol);
+
+    // A forbidden type under any arity (Lazy<T> is forbidden, Lazy<T, TMetadata> is not): the editor does not suggest either.
+    internal static bool SharesNameWithForbiddenType(INamedTypeSymbol type)
+    {
+        var name = type.ContainingNamespace is { IsGlobalNamespace: false } ns ? $"{ns.ToDisplayString()}.{type.Name}" : type.Name;
+        return ForbiddenTypes.Any(forbidden => forbidden.Split('<')[0] == name);
     }
 
     private static bool IsAllowed(ISymbol symbol)

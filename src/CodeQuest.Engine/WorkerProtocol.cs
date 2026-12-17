@@ -6,9 +6,13 @@ namespace CodeQuest.Engine;
 
 // What the runner sends back on stdout, as JSON: the result, or the message of an engine/content bug (kept loud).
 // HitMemoryLimit: the run ended in an OutOfMemoryException, so this runner is about to exit and must never be reused.
-internal sealed record WorkerReply(RunResult? Result, string? EngineError, bool HitMemoryLimit = false);
+internal sealed record WorkerReply(
+    RunResult? Result, string? EngineError, bool HitMemoryLimit = false, IReadOnlyList<CompletionItem>? Completions = null);
 
-// The server sends the runner only the player's text and the level's data (a RunRequest), as one frame on stdin.
+// One frame from the server: a run, or a completion (exactly one is set). Completion answers with Completions in the reply.
+internal sealed record WorkerRequest(RunRequest? Run, CompletionRequest? Complete);
+
+// The server sends the runner only the player's text and the level's data (a WorkerRequest: a run or a completion), as one frame on stdin.
 // The runner answers with two marker bytes and one frame on stdout; a frame is a 4-byte length and then JSON.
 internal static class WorkerProtocol
 {
@@ -24,13 +28,13 @@ internal static class WorkerProtocol
 
     private const int HeaderBytes = sizeof(int);
 
-    public static void WriteRequest(Stream stream, RunRequest request) =>
+    public static void WriteRequest(Stream stream, WorkerRequest request) =>
         WriteFrame(stream, JsonSerializer.SerializeToUtf8Bytes(request));
 
     // Null when the server closed the pipe: the runner is done.
-    public static RunRequest? ReadRequest(Stream stream) =>
+    public static WorkerRequest? ReadRequest(Stream stream) =>
         ReadFrameLength(stream) is { } length
-            ? JsonSerializer.Deserialize<RunRequest>(ReadFrameBody(stream, length))
+            ? JsonSerializer.Deserialize<WorkerRequest>(ReadFrameBody(stream, length))
             : null;
 
     public static void WriteReply(Stream stream, WorkerReply reply) =>
