@@ -17,4 +17,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.LibraryManager.Build" Version="3.0.114" />
   </ItemGroup>
+  <!-- LibMan restores at the start of Build, after the wwwroot glob was evaluated. Re-include the restored files so the first build on a clean clone maps them. -->
+  <Target Name="IncludeRestoredMonaco" DependsOnTargets="LibraryManagerRestore" BeforeTargets="ResolveProjectStaticWebAssets">
+    <ItemGroup>
+      <Content Include="wwwroot\lib\**" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
 </Project>
