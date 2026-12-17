@@ -48,6 +48,7 @@ public class SmokeTests(GameServerFixture server)
         var page = await context.NewPageAsync();
         var ownHost = new Uri(server.BaseUrl).Authority;
         // Google Fonts (App.razor) is cosmetic and falls back to system fonts offline; it is not part of the editor.
+        string[] fontHosts = ["fonts.googleapis.com", "fonts.gstatic.com"];
         var foreign = new List<string>();
         var failedLib = new List<string>();
         page.Response += (_, response) =>
@@ -57,10 +58,17 @@ public class SmokeTests(GameServerFixture server)
                 failedLib.Add($"{response.Status} {response.Url}");
             }
         };
+        page.WebSocket += (_, socket) =>
+        {
+            if (new Uri(socket.Url).Authority != ownHost)
+            {
+                foreign.Add(socket.Url);
+            }
+        };
         page.Request += (_, request) =>
         {
             var uri = new Uri(request.Url);
-            if (uri.Scheme is "http" or "https" && uri.Authority != ownHost && !uri.Host.StartsWith("fonts.g"))
+            if (uri.Scheme is "http" or "https" or "ws" or "wss" && uri.Authority != ownHost && !fontHosts.Contains(uri.Host))
             {
                 foreign.Add(request.Url);
             }

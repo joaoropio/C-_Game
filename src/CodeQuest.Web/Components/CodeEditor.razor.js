@@ -1,4 +1,4 @@
-const monacoRoot = `${location.origin}/lib/monaco-editor/min`;
+const monacoRoot = new URL("lib/monaco-editor/min", document.baseURI).href;
 const monacoBase = `${monacoRoot}/vs`;
 
 let monacoPromise;
