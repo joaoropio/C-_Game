@@ -4,6 +4,8 @@ using CodeQuest.Engine;
 
 namespace CodeQuest.Tests.Engine;
 
+// The time bounds below also contain the start of a runner when the pool is empty (a run that is killed uses one up, and under a
+// busy test run its replacement takes seconds), so they only prove "does not hang"; the 3 s and 5 s limits are proven by the results.
 public class RoslynCodeRunnerTests
 {
     private const string Template = """
@@ -111,7 +113,7 @@ public class RoslynCodeRunnerTests
         var result = await Run("while (true) { }");
 
         Assert.IsType<TimedOut>(result);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
     }
 
     [Theory]
@@ -124,7 +126,7 @@ public class RoslynCodeRunnerTests
         var result = await Run(playerCode);
 
         Assert.IsType<TimedOut>(result);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
     }
 
     [Theory]
@@ -136,14 +138,17 @@ public class RoslynCodeRunnerTests
     [InlineData("do { } while (new Func<bool>(() => { while (true) { } return false; })());\nreturn x;")]
     public async Task Run_LoopHiddenInLoopHeader_TimedOutByTickLimit(string playerCode)
     {
-        // Warm up Roslyn so the bound measures the tick limit, not the first compilation.
-        Assert.IsType<Passed>(await Run("return x * 2;"));
+        // A runner of its own, warmed up (the shared warm one may be busy with another test): the bound (under the 3 s of CPU) measures the tick limit, not a start.
+        using var executor = new OutOfProcessExecutor();
+        var runner = new RoslynCodeRunner(executor);
+        Assert.IsType<Passed>(await runner.RunAsync(new RunRequest(Template, "return x * 2;", Validation), Language.En, CancellationToken.None));
+        await executor.WaitUntilPoolIsWarmAsync();
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await Run(playerCode);
+        var result = await runner.RunAsync(new RunRequest(Template, playerCode, Validation), Language.En, CancellationToken.None);
 
         Assert.IsType<TimedOut>(result);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2.5), $"took {watch.Elapsed}");
     }
 
     [Fact]
@@ -155,24 +160,28 @@ public class RoslynCodeRunnerTests
     }
 
     [Fact]
-    public async Task Run_BlockedOutsidePlayerCode_TimedOutByWallClock()
+    public async Task Run_BlockedOutsidePlayerCode_IsStoppedByALimit()
     {
         const string blockingValidation = """
             public static class Validation
             {
                 public static System.Collections.Generic.IEnumerable<(string Case, string Expected, string Actual)> Run()
                 {
-                    System.Threading.Thread.Sleep(4000);
+                    System.Threading.Thread.Sleep(30000);
                     yield break;
                 }
             }
             """;
+        using var executor = new OutOfProcessExecutor(runWallLimit: TimeSpan.FromSeconds(2));
+        var runner = new RoslynCodeRunner(executor);
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await Run("return x;", blockingValidation);
+        var result = await runner.RunAsync(new RunRequest(Template, "return x;", blockingValidation), Language.En, CancellationToken.None);
 
         Assert.IsType<TimedOut>(result);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5));
+        // Sleeping uses no CPU, so the wall-clock backstop (shortened to 2 s here) ends it; a runner that is still tiering its
+        // JIT in the background can use up the 3 s of CPU first, so only the bounds are asserted.
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(12));
     }
 
     [Fact]
@@ -267,7 +276,7 @@ public class RoslynCodeRunnerTests
 
         var result = Assert.IsType<RuntimeError>(await Run(playerCode));
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
         Assert.Equal("The spell keeps calling itself and never stops (infinite recursion).", result.Explanation.En);
         Assert.Equal("O feitiço chama-se a si próprio sem parar (recursão infinita).", result.Explanation.Pt);
         return result;

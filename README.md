@@ -34,9 +34,10 @@ Para correr só um projeto: `dotnet test tests/CodeQuest.Tests` ou `dotnet test 
 | Projeto | Responsabilidade | Depende de |
 |---|---|---|
 | `src/CodeQuest.Core` | Domínio: níveis, Grimório, textos da interface, progresso e estrelas; interface `ICodeRunner`. Só usa a BCL (`System.Text.Json`). | nada |
-| `src/CodeQuest.Engine` | Compila o código do jogador com Roslyn e executa-o num `AssemblyLoadContext` colecionável. Verifica APIs proibidas, injeta o limite de ciclos e explica erros a iniciantes. Implementa `ICodeRunner`. | Core |
+| `src/CodeQuest.Engine` | Envia o código do jogador ao processo do `CodeQuest.Runner`, que o lê, compila com Roslyn e executa num `AssemblyLoadContext` colecionável (o servidor só confere o tamanho). Verifica APIs proibidas, injeta o limite de ciclos e explica erros a iniciantes. Implementa `ICodeRunner`. | Core |
+| `src/CodeQuest.Runner` | Processo de consola que lê, compila e executa o código do jogador (stdin: o texto do jogador e os dados do nível; stdout: o resultado em JSON). | Core, Engine |
 | `src/CodeQuest.Web` | Blazor Web App (Interactive Server): páginas, componentes, interop com o Monaco (`CodeEditor.razor.js`) e leitura do progresso no `localStorage`. | Core, Engine |
-| `tests/CodeQuest.Tests` | Testes xUnit e bUnit. | Core, Engine, Web |
+| `tests/CodeQuest.Tests` | Testes xUnit e bUnit. | Core, Engine, Runner, Web |
 | `tests/CodeQuest.E2ETests` | Testes Playwright. | Web |
 
 As dependências apontam para dentro: o Core não conhece Blazor nem Roslyn.
@@ -59,6 +60,8 @@ content/
 ## Como acrescentar um nível
 
 Não é preciso mexer no motor, na interface nem nos `.csproj`: os níveis são descobertos a partir das pastas de `content/levels/`.
+
+No Mundo 4 (`"world": 4` no `level.json`) o motor deixa de rejeitar genéricos, `delegate`, `event` e `record`, e compila com o contexto nullable ativo (`string?`). O `Template.cs` continua a ser só a linha `// {{PLAYER_CODE}}`, e a `Validation.cs` usa os tipos da BCL totalmente qualificados. Três regras novas rejeitam o código antes de correr: um tipo ou método genérico não pode ser usado com um argumento de tipo que contém o próprio parâmetro (`F<P<T>>`, `F<List<T>>`, `F<(T, T)>`, nem inferido); um parâmetro de tipo conta como 1 KB em structs e corpos (uma `struct Pair<T>` com dois campos `T` é rejeitada); e um `record` não pode ter `set`, campos que não sejam `readonly` nem `this` como valor em construtores e inicializadores. Quem testa páginas do Grimório ou níveis do Mundo 4 tem de passar o mundo no `RunRequest` (`new RunRequest(template, código, validação, level.World)`).
 
 1. Cria a pasta `content/levels/<NN-nome>/` (por exemplo `12-...`).
 2. `level.json`, com estes campos:
@@ -94,8 +97,8 @@ Não é preciso mexer no motor, na interface nem nos `.csproj`: os níveis são 
 8. `content/grimoire/<id>.json`: a página do Grimório (`id`, `world`, `title`, `whatItIs`, `syntax` (os três com `pt` e `en`), `example`, `commonMistakes` com 2 ou 3 entradas, `learnUrl` para o Microsoft Learn). O `example` tem de compilar e não pode reutilizar os identificadores do nível. Se o nível usar uma página que já existe, não é preciso criar outra.
 9. Corre `dotnet test`. Os testes descobrem o novo nível sozinhos e verificam que a solução passa, que o inicial não passa, que a solução cabe no limite de estrelas, que a vinheta é segura, que há PT e EN em todos os textos, 2 dicas, um único marcador e uma página do Grimório válida.
 
-Regras do código do jogador: só são permitidos os namespaces `System`, `System.Collections.Generic`, `System.Linq` e `System.Text` (mais os tipos do próprio nível), já importados: o jogador nunca escreve `using`. Dentro de `System` ficam proibidos, entre outros, `Environment`, `AppDomain`, `GC`, `Activator`, `Type`, `Delegate`, a leitura da consola e `dynamic`. Um nível que precise de mais namespaces tem de alargar essa lista em `ForbiddenApiChecker`.
+Regras do código do jogador: só são permitidos os namespaces `System`, `System.Collections.Generic`, `System.Linq` e `System.Text` (mais os tipos do próprio nível), já importados: o jogador nunca escreve `using`. Dentro de `System` ficam proibidos, entre outros, `Environment`, `AppDomain`, `GC`, `Activator`, `Type`, `Delegate`, `Lazy<T>`, a leitura da consola e `dynamic`. O nome `Validation` está reservado (declarado ou mencionado), tal como os tipos de topo que a `Validation` de um nível declara para o jogador usar (`GivenTypeChecker`): esses não levam guardas do motor, por isso não podem ter campos `object` nem campos mutáveis que se referenciem a si próprios. Um nível que precise de mais namespaces tem de alargar essa lista em `ForbiddenApiChecker`.
 
 ## Segurança
 
-O código do jogador corre no mesmo processo da aplicação, num `AssemblyLoadContext` colecionável, com uma lista de APIs permitidas, um contador que interrompe ciclos infinitos (`LoopGuardRewriter`) e um limite de 3 segundos por execução. Isto chega para uso local, mas o .NET moderno não isola código não confiável dentro do processo. Num alojamento público, o executor tem de correr num contentor ou noutra sandbox; a execução está atrás de `ICodeRunner` precisamente para isso.
+O código do jogador tem no máximo 20 000 caracteres (a única coisa que o servidor lhe confere) e todo o resto (verificações, contagem de instruções, compilação e execução) acontece num processo à parte (`CodeQuest.Runner`, num `AssemblyLoadContext` colecionável): um estouro de pilha do compilador ou da biblioteca do .NET, ou um feitiço que demora minutos a compilar, mata esse processo e não o servidor (o resultado é explicado ao jogador). Há uma lista de APIs permitidas, um contador que interrompe ciclos infinitos (`LoopGuardRewriter`), 5 segundos de CPU do processo para ler e compilar ("demasiado complicado para ler a tempo") e 3 segundos de CPU para executar, impostos pelo servidor a matar o processo. Isto chega para uso local, mas um processo filho não é uma sandbox (tem as permissões do utilizador). Num alojamento público, o executor tem de correr num contentor ou noutra sandbox; a execução está atrás de `ICodeRunner` precisamente para isso.

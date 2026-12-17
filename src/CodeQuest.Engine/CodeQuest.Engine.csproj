@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CodeQuest.Tests" />
+    <InternalsVisibleTo Include="CodeQuest.Runner" />
   </ItemGroup>
 </Project>

@@ -210,6 +210,6 @@ public class ClassScopeRunnerTests
     }
 
     [Fact]
-    public async Task Run_PlayerMethodNamedValidation_FailsToCompile() =>
-        Assert.IsType<CompilationFailed>(await RunNested("static int Twice(int x) => x * 2;\nstatic int Validation() => 0;"));
+    public async Task Run_PlayerMethodNamedValidation_Rejected() =>
+        Assert.IsType<CodeRejected>(await RunNested("static int Twice(int x) => x * 2;\nstatic int Validation() => 0;"));
 }

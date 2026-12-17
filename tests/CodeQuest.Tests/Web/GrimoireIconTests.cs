@@ -23,6 +23,13 @@ public sealed class GrimoireIconTests : BunitContext
     [InlineData("polymorphism", "masks")]
     [InlineData("abstract-interfaces", "griffin")]
     [InlineData("static-enum-struct", "runes")]
+    [InlineData("generics", "flasks")]
+    [InlineData("delegates", "cauldron")]
+    [InlineData("events", "bell")]
+    [InlineData("lambdas", "wand")]
+    [InlineData("linq", "funnel")]
+    [InlineData("records-patterns", "recipe")]
+    [InlineData("nullable", "vial")]
     [InlineData("something-new", "book")]
     public void Icon_IsChosenByPageIdWithABookFallback(string pageId, string expectedKind)
     {

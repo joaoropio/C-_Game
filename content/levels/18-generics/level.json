@@ -1,0 +1,27 @@
+{
+  "id": "18-generics",
+  "world": 4,
+  "number": 18,
+  "title": { "pt": "A Prateleira dos Frascos", "en": "The Flask Shelf" },
+  "story": {
+    "pt": "Na base da Torre do Alquimista há uma prateleira de frascos com rótulos estranhos: <T>. Cada frasco guarda uma só coisa, mas o alquimista quer o mesmo frasco para números, para nomes e para o que vier, e sem perder o tipo do que lá está. Escreve class Flask<T>: o T é um tipo por preencher, que se escolhe ao criar o frasco (new Flask<int>(), new Flask<string>()). Tem void Put(T item), que guarda uma coisa, T Take(), que devolve a coisa guardada e esvazia o frasco (se o frasco estiver vazio lança InvalidOperationException), e a propriedade bool IsEmpty, que diz se o frasco está vazio. Depois, na prateleira, escreve static class Shelf com public static T Larger<T>(T a, T b) where T : IComparable<T>, que devolve o maior dos dois: o where diz que só serve para tipos que se sabem comparar. Por exemplo, depois de var f = new Flask<int>(); f.Put(5);, f.IsEmpty é false e f.Take() dá 5 (e f.IsEmpty passa a true). Shelf.Larger(3, 7) dá 7 e Shelf.Larger(\"ant\", \"bee\") dá \"bee\".",
+    "en": "At the foot of the Alchemist's Tower there is a shelf of flasks with strange labels: <T>. Each flask holds a single thing, but the alchemist wants the same flask for numbers, for names and for whatever comes next, without losing the type of what is inside. Write class Flask<T>: T is a type left to fill in, chosen when the flask is created (new Flask<int>(), new Flask<string>()). It has void Put(T item), which stores a thing, T Take(), which returns the stored thing and empties the flask (if the flask is empty it throws InvalidOperationException), and the property bool IsEmpty, which says whether the flask is empty. Then, on the shelf, write static class Shelf with public static T Larger<T>(T a, T b) where T : IComparable<T>, which returns the larger of the two: the where says it only works for types that know how to be compared. For example, after var f = new Flask<int>(); f.Put(5);, f.IsEmpty is false and f.Take() gives 5 (and f.IsEmpty becomes true). Shelf.Larger(3, 7) gives 7 and Shelf.Larger(\"ant\", \"bee\") gives \"bee\"."
+  },
+  "concept": {
+    "pt": "Um genérico é código escrito uma só vez para vários tipos. Entre < > põe-se um parâmetro de tipo, por convenção T, que se usa como se fosse um tipo. Quem usa escolhe o tipo: new Pouch<int>() só aceita int, new Pouch<string>() só aceita string, e o compilador confere. É melhor do que usar object, que aceita tudo mas obriga a converter e perde a verificação. Também há métodos genéricos: static T Pick<T>(T first, T second) { return first; } (chama-se Pick(1, 2); o T deduz-se dos argumentos). Com where limita-se o T: where T : IComparable<T> só aceita tipos que sabem comparar-se, e dentro do método já se pode escrever a.CompareTo(b), que dá um número negativo, 0 ou positivo (sem a restrição, não se sabe nada sobre T). Exemplo: class Pouch<T> { public T Content; } Depois, Pouch<int> coins = new Pouch<int>(); coins.Content = 7; e Pouch<string> note = new Pouch<string>(); note.Content = \"hi\"; usam a mesma classe.",
+    "en": "A generic is code written once for many types. Between < > goes a type parameter, by convention T, which is used as if it were a type. Whoever uses it picks the type: new Pouch<int>() only accepts int, new Pouch<string>() only accepts string, and the compiler checks it. That is better than using object, which accepts anything but forces conversions and loses the checking. There are generic methods too: static T Pick<T>(T first, T second) { return first; } (called as Pick(1, 2); T is worked out from the arguments). With where you limit T: where T : IComparable<T> only accepts types that know how to compare themselves, and inside the method you can now write a.CompareTo(b), which gives a negative number, 0 or a positive number (without a constraint nothing is known about T). Example: class Pouch<T> { public T Content; } Then Pouch<int> coins = new Pouch<int>(); coins.Content = 7; and Pouch<string> note = new Pouch<string>(); note.Content = \"hi\"; use the same class."
+  },
+  "hints": [
+    {
+      "pt": "Duas coisas a trocar: class Flask<T> (o <T> depois do nome; dentro, T usa-se como um tipo: um campo private T item;, Put(T value), T Take()) e Larger<T> com where T : IComparable<T> depois dos parâmetros. Para o frasco saber se está vazio, guarda um bool (IsEmpty) que muda em Put e em Take.",
+      "en": "Two things to swap: class Flask<T> (the <T> after the name; inside, T is used like a type: a field private T item;, Put(T value), T Take()) and Larger<T> with where T : IComparable<T> after the parameters. For the flask to know whether it is empty, keep a bool (IsEmpty) that changes in Put and in Take."
+    },
+    {
+      "pt": "Take: if (IsEmpty) { throw new InvalidOperationException(\"The flask is empty.\"); } IsEmpty = true; return item;. Larger: return a.CompareTo(b) >= 0 ? a : b;. O CompareTo só existe por causa do where.",
+      "en": "Take: if (IsEmpty) { throw new InvalidOperationException(\"The flask is empty.\"); } IsEmpty = true; return item;. Larger: return a.CompareTo(b) >= 0 ? a : b;. CompareTo only exists because of the where."
+    }
+  ],
+  "maxStatementsForThreeStars": 7,
+  "grimoirePageId": "generics",
+  "sceneLabel": { "pt": "Uma prateleira de frascos com rótulos <T>", "en": "A shelf of flasks labelled <T>" }
+}

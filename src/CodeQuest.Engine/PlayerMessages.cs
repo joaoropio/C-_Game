@@ -8,6 +8,14 @@ internal static class PlayerMessages
         "Ainda não escreveste nenhum feitiço.",
         "You haven't written any spell yet.");
 
+    public static readonly LocalizedText SpellTooLong = new(
+        "O feitiço é comprido demais (mais de 20 000 caracteres).",
+        "The spell is too long (more than 20,000 characters).");
+
+    public static readonly LocalizedText SpellTooComplicated = new(
+        "O feitiço é demasiado complicado para ler a tempo: simplifica-o.",
+        "The spell is too complicated to read in time: simplify it.");
+
     public static LocalizedText ExtraClosingBrace(int line) => new(
         $"Tens uma \"}}\" a mais na linha {line}.",
         $"There's an extra \"}}\" on line {line}.");
@@ -119,6 +127,22 @@ internal static class PlayerMessages
     public static LocalizedText FrameTooBig(string method) => new(
         $"O método \"{method}\" guarda demasiado na pilha (mais de 32 KB em structs): usa class ou menos variáveis.",
         $"The method \"{method}\" keeps too much on the stack (over 32 KB of structs): use a class or fewer variables.");
+
+    public static LocalizedText HiddenObjectMember(string name) => new(
+        $"\"{name}\" já existe em todos os objetos: escreve override para o substituir.",
+        $"\"{name}\" already exists on every object: write override to replace it.");
+
+    public static LocalizedText TypeAlreadyGiven(string name) => new(
+        $"\"{name}\" já é dado pelo nível: usa-o, não o declares.",
+        $"\"{name}\" is already given by the level: use it, don't declare it.");
+
+    public static LocalizedText GenericExpansion(string name) => new(
+        $"\"{name}\" chama-se a si próprio com um tipo cada vez maior (F<P<T>>): isso não tem fim. Usa o mesmo T.",
+        $"\"{name}\" calls itself with an ever larger type (F<P<T>>): that never ends. Use the same T.");
+
+    public static LocalizedText RecordMustBeImmutable(string pt, string en) => new(
+        $"Um record é imutável: {pt} não é permitido aqui (usa init ou parâmetros do record).",
+        $"A record is immutable: {en} is not allowed here (use init or the record's parameters).");
 
     public static readonly LocalizedText GenericsNotYet = new(
         "Ainda não podes escrever genéricos (<T>): chegam no Mundo 4.",
@@ -316,7 +340,112 @@ internal static class PlayerMessages
         "O feitiço chama-se a si próprio sem parar (recursão infinita).",
         "The spell keeps calling itself and never stops (infinite recursion).");
 
+    public static readonly LocalizedText StackBlown = new(
+        "O feitiço rebentou a pilha: há uma recursão ou uma cadeia demasiado funda.",
+        "The spell blew the stack: there is a recursion or a chain that goes too deep.");
+
+    public static readonly LocalizedText ResultTooBig = new(
+        "O resultado é grande demais.",
+        "The result is too big.");
+
     public static readonly LocalizedText SpellFailedWhileRunning = new(
         "O feitiço falhou durante a execução.",
         "The spell failed while running.");
+
+    public static LocalizedText CannotInferTypeArguments(string method, IReadOnlyList<string> typeParameters) => typeParameters is [var only]
+        ? new LocalizedText(
+            $"Não consigo adivinhar o {only} de \"{method}\": escreve-o, {method}<int>(...)",
+            $"I can't guess the {only} of \"{method}\": write it out, {method}<int>(...)")
+        : new LocalizedText(
+            $"Não consigo adivinhar os tipos {string.Join(", ", typeParameters)} de \"{method}\": escreve-os, {method}<{Repeated("tipo", typeParameters.Count)}>(...)",
+            $"I can't guess the types {string.Join(", ", typeParameters)} of \"{method}\": write them out, {method}<{Repeated("type", typeParameters.Count)}>(...)");
+
+    private static string Repeated(string word, int count) => string.Join(", ", Enumerable.Repeat(word, count));
+
+    public static LocalizedText ConstraintNotMet(string owner, string typeParameter, string constraint, string argument) => new(
+        $"\"{owner}\" pede um {typeParameter} que seja {constraint}; \"{argument}\" não é.",
+        $"\"{owner}\" needs a {typeParameter} that is {constraint}; \"{argument}\" is not.");
+
+    public static LocalizedText LambdaParameterCount(string delegateName, int expected, int actual) => new(
+        $"\"{delegateName}\" recebe {expected} {(expected == 1 ? "parâmetro" : "parâmetros")}, mas a lambda tem {actual}.",
+        $"\"{delegateName}\" takes {expected} {(expected == 1 ? "parameter" : "parameters")}, but the lambda has {actual}.");
+
+    // "Rang" is an Action: it takes no values. To send an int, use Action<int>. `sent` holds the types of the arguments
+    // when the delegate is a library Action and the suggestion makes sense.
+    public static LocalizedText DelegateCallArguments(string name, string delegateType, int parameters, IReadOnlyList<string>? sent)
+    {
+        var pt = $"\"{name}\" é um {delegateType}: {(parameters == 0 ? "não leva valores" : parameters == 1 ? "leva 1 valor" : $"leva {parameters} valores")}.";
+        var en = $"\"{name}\" is {(StartsWithVowel(delegateType) ? "an" : "a")} {delegateType}: {(parameters == 0 ? "it takes no values" : parameters == 1 ? "it takes 1 value" : $"it takes {parameters} values")}.";
+        if (sent is null)
+        {
+            return new LocalizedText(pt, en);
+        }
+
+        var suggestion = $"Action<{string.Join(", ", sent)}>";
+        return sent.Count == 1
+            ? new LocalizedText(
+                $"{pt} Para enviar um {sent[0]}, usa {suggestion}.",
+                $"{en} To send {(StartsWithVowel(sent[0]) ? "an" : "a")} {sent[0]}, use {suggestion}.")
+            : new LocalizedText(
+                $"{pt} Para enviar {sent.Count} valores, usa {suggestion}.",
+                $"{en} To send {sent.Count} values, use {suggestion}.");
+    }
+
+    private static bool StartsWithVowel(string text) => "aeiouAEIOU".Contains(text[0]);
+
+    public static LocalizedText EventOutsideItsClass(string type, string name) => new(
+        $"Fora da classe \"{type}\" só podes fazer += ou -= no evento \"{name}\".",
+        $"Outside the class \"{type}\" you can only use += or -= on the event \"{name}\".");
+
+    public static LocalizedText NullableToValue(string expression, string nullableType, string fallback) => new(
+        $"\"{expression}\" pode ser null ({nullableType}): usa {expression} ?? {fallback} ou {expression}.Value.",
+        $"\"{expression}\" can be null ({nullableType}): use {expression} ?? {fallback} or {expression}.Value.");
+
+    public static LocalizedText InitOnlyChangedLater(string property) => new(
+        $"\"{property}\" só se define ao criar o objeto (init): usa with para fazer uma cópia mudada.",
+        $"\"{property}\" can only be set when the object is created (init): use with to make a changed copy.");
+
+    public static LocalizedText InitOnlyChangedLaterInClass(string property, string type) => new(
+        $"\"{property}\" só se define ao criar o objeto (init): escreve-o no new (new {type} {{ {property} = ... }}) ou troca o init por set.",
+        $"\"{property}\" can only be set when the object is created (init): set it in the new (new {type} {{ {property} = ... }}) or change init to set.");
+
+    public static LocalizedText TypeParameterNotInParameters(string method, string typeParameter) => new(
+        $"O {typeParameter} de \"{method}\" não aparece nos parâmetros, por isso não se consegue adivinhar.",
+        $"The {typeParameter} of \"{method}\" doesn't appear in its parameters, so it can't be guessed.");
+
+    public static LocalizedText TypeParameterCannotCompare(string typeParameter) => new(
+        $"\"{typeParameter}\" ainda não sabe comparar: acrescenta where {typeParameter} : IComparable<{typeParameter}> à declaração.",
+        $"\"{typeParameter}\" can't compare itself yet: add where {typeParameter} : IComparable<{typeParameter}> to the declaration.");
+
+    public static LocalizedText TypeParameterOperator(string typeParameter) => new(
+        $"Os operadores <, > não funcionam com um {typeParameter} qualquer: usa a.CompareTo(b) com where {typeParameter} : IComparable<{typeParameter}>.",
+        $"The operators <, > don't work on just any {typeParameter}: use a.CompareTo(b) with where {typeParameter} : IComparable<{typeParameter}>.");
+
+    public static LocalizedText UnreachablePattern(bool switchStatement) => switchStatement
+        ? new(
+            "Este padrão nunca é alcançado: um caso mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.",
+            "This pattern is never reached: a case above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the cases above already cover everything.")
+        : new(
+            "Este padrão nunca é alcançado: um braço mais acima já serve tudo o que ele serviria. Põe o padrão mais específico primeiro e o mais geral depois, ou apaga-o, se os de cima já cobrem tudo.",
+            "This pattern is never reached: an arm above it already matches everything it would match. Put the more specific pattern first and the more general one after it, or remove it if the arms above already cover everything.");
+
+    public static LocalizedText WithOnAClass(string type) => new(
+        $"O with só funciona num record (ou numa struct): escreve record {type}(...).",
+        $"with only works on a record (or a struct): write record {type}(...).");
+
+    public static LocalizedText WithOnANonRecord => new(
+        "O with só funciona num record ou numa struct.",
+        "with only works on a record or a struct.");
+
+    public static LocalizedText CallPassedAsMethod(string method) => new(
+        $"Passa o método sem parênteses: {method}.",
+        $"Pass the method without parentheses: {method}.");
+
+    public static LocalizedText VariableInOrOrNotPattern => new(
+        "Não podes criar uma variável dentro de um padrão com or/not: tira o nome ou separa os casos.",
+        "You can't create a variable inside a pattern with or/not: remove the name or split the cases.");
+
+    public static LocalizedText NullToTypeParameter(string typeParameter) => new(
+        $"Um {typeParameter} pode não aceitar null: usa default.",
+        $"A {typeParameter} may not accept null: use default.");
 }

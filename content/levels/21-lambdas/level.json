@@ -1,0 +1,27 @@
+{
+  "id": "21-lambdas",
+  "world": 4,
+  "number": 21,
+  "title": { "pt": "A Varinha das Setas", "en": "The Wand of Arrows" },
+  "story": {
+    "pt": "No andar dos feitiços a varinha do alquimista desenha no ar uma seta, =>, e a seta vira uma função: não tem nome, escreve-se no sítio onde é preciso. Chama-se lambda. x => x * 2 lê-se \"dado x, devolve x vezes 2\". Escreve static class Charms com três métodos public static. Func<int, int> Multiplier(int factor) devolve uma função que multiplica o seu argumento por factor: Multiplier(3)(4) dá 12. A função lembra-se do factor com que nasceu, e duas chamadas dão duas funções independentes: depois de f3 = Multiplier(3) e f5 = Multiplier(5), f3(2) continua a dar 6. Func<int, bool> Above(int limit) devolve uma função que diz se um número é estritamente maior do que limit: Above(10)(11) é true e Above(10)(10) é false. Por fim List<int> Apply(List<int> items, Func<int, int> f) devolve uma lista nova com f aplicada a cada item, pela mesma ordem, sem mexer na lista original: Apply({ 1, 2, 3 }, Multiplier(2)) dá { 2, 4, 6 }.",
+    "en": "On the spell floor the alchemist's wand draws an arrow in the air, =>, and the arrow turns into a function: it has no name, it is written right where it is needed. It is called a lambda. x => x * 2 reads \"given x, return x times 2\". Write static class Charms with three public static methods. Func<int, int> Multiplier(int factor) returns a function that multiplies its argument by factor: Multiplier(3)(4) gives 12. The function remembers the factor it was born with, and two calls give two independent functions: after f3 = Multiplier(3) and f5 = Multiplier(5), f3(2) still gives 6. Func<int, bool> Above(int limit) returns a function that says whether a number is strictly greater than limit: Above(10)(11) is true and Above(10)(10) is false. Finally List<int> Apply(List<int> items, Func<int, int> f) returns a new list with f applied to each item, in the same order, without touching the original list: Apply({ 1, 2, 3 }, Multiplier(2)) gives { 2, 4, 6 }."
+  },
+  "concept": {
+    "pt": "Uma lambda é uma função sem nome, escrita com a seta =>: os parâmetros à esquerda, o resultado à direita. Func<int, int> twice = n => n * 2; guarda-a numa variável e twice(5) dá 10. Func<int, int> é o tipo \"função que recebe um int e devolve um int\" (o último tipo é sempre o do resultado; Func<int, bool> devolve um bool). Uma lambda pode usar as variáveis que estão à sua volta e leva-as consigo, mesmo depois de o método ter acabado; chama-se closure: static Func<int, int> Bonus(int extra) { return damage => damage + extra; } e Bonus(3)(10) dá 13, Bonus(5)(10) dá 15, porque cada chamada a Bonus cria uma função com o seu próprio extra. O corpo pode ser uma expressão ou um bloco com return: n => { var twice = n * 2; return twice; }. Dá lambdas a quem as pede: static int Sum(Func<int, int> f, int a) { return f(a) + f(a + 1); } e Sum(n => n * n, 2) dá 13.",
+    "en": "A lambda is a function without a name, written with the arrow =>: the parameters on the left, the result on the right. Func<int, int> twice = n => n * 2; stores it in a variable and twice(5) gives 10. Func<int, int> is the type \"function that takes an int and returns an int\" (the last type is always the result; Func<int, bool> returns a bool). A lambda can use the variables around it and takes them along, even after the method has ended; this is called a closure: static Func<int, int> Bonus(int extra) { return damage => damage + extra; } and Bonus(3)(10) gives 13, Bonus(5)(10) gives 15, because each call to Bonus creates a function with its own extra. The body can be an expression or a block with return: n => { var twice = n * 2; return twice; }. Hand lambdas to whoever asks for them: static int Sum(Func<int, int> f, int a) { return f(a) + f(a + 1); } and Sum(n => n * n, 2) gives 13."
+  },
+  "hints": [
+    {
+      "pt": "Multiplier e Above devolvem uma lambda: return x => x * factor; e return x => x > limit;. A lambda usa o parâmetro do método (factor, limit) e fica com ele. Apply precisa de um segundo parâmetro, Func<int, int> f.",
+      "en": "Multiplier and Above return a lambda: return x => x * factor; and return x => x > limit;. The lambda uses the method's parameter (factor, limit) and keeps it. Apply needs a second parameter, Func<int, int> f."
+    },
+    {
+      "pt": "Apply cria uma lista nova (var result = new List<int>();), percorre items com foreach, acrescenta f(item) a result e devolve result. Não mudes items nem devolvas a própria lista que recebeste.",
+      "en": "Apply creates a new list (var result = new List<int>();), goes through items with foreach, adds f(item) to result and returns result. Do not change items and do not return the very list you received."
+    }
+  ],
+  "maxStatementsForThreeStars": 6,
+  "grimoirePageId": "lambdas",
+  "sceneLabel": { "pt": "Uma varinha a desenhar uma seta =>", "en": "A wand drawing an arrow =>" }
+}

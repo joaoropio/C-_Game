@@ -1,0 +1,29 @@
+{
+  "id": "generics",
+  "world": 4,
+  "title": { "pt": "Genéricos", "en": "Generics" },
+  "whatItIs": {
+    "pt": "Um genérico é código escrito uma só vez que serve para vários tipos. Entre < > põe-se um parâmetro de tipo (por convenção T) e usa-se como qualquer tipo; quem usa escolhe-o: new Caixa<int>() só guarda int, new Caixa<string>() só guarda string, e o compilador confere. É mais seguro do que usar object, que aceita tudo mas obriga a converter. Há classes genéricas (class Caixa<T>) e métodos genéricos (static T Primeiro<T>(List<T> lista)); nos métodos, o T costuma deduzir-se dos argumentos. Com where limita-se o T (where T : IComparable<T>) e dentro do código pode usar-se o que essa restrição garante. List<int> e Dictionary<string, int> são genéricos que já conheces.",
+    "en": "A generic is code written once that works for many types. Between < > goes a type parameter (by convention T), used like any type; whoever uses it picks it: new Box<int>() only holds int, new Box<string>() only holds string, and the compiler checks it. It is safer than using object, which accepts anything but forces conversions. There are generic classes (class Box<T>) and generic methods (static T First<T>(List<T> list)); with methods, T is usually worked out from the arguments. With where you limit T (where T : IComparable<T>) and inside the code you can use what that constraint guarantees. List<int> and Dictionary<string, int> are generics you already know."
+  },
+  "syntax": {
+    "pt": "class Caixa<T>\n{\n    public T Conteudo;\n}\n\nstatic class Ajuda\n{\n    public static T Primeiro<T>(List<T> lista)\n    {\n        return lista[0];\n    }\n\n    public static T Maior<T>(T x, T y) where T : IComparable<T>\n    {\n        return x.CompareTo(y) > 0 ? x : y;\n    }\n}\n\n// Caixa<int> c = new Caixa<int>();  Ajuda.Primeiro(new List<string> { \"a\" })",
+    "en": "class Box<T>\n{\n    public T Content;\n}\n\nstatic class Help\n{\n    public static T First<T>(List<T> list)\n    {\n        return list[0];\n    }\n\n    public static T Bigger<T>(T x, T y) where T : IComparable<T>\n    {\n        return x.CompareTo(y) > 0 ? x : y;\n    }\n}\n\n// Box<int> c = new Box<int>();  Help.First(new List<string> { \"a\" })"
+  },
+  "example": "class Pouch<T>\n{\n    private readonly List<T> things = new List<T>();\n\n    public int Count => things.Count;\n\n    public void Add(T thing)\n    {\n        things.Add(thing);\n    }\n\n    public T Last()\n    {\n        return things[things.Count - 1];\n    }\n}\n\nstatic class Tricks\n{\n    public static List<T> Twice<T>(T one)\n    {\n        return new List<T> { one, one };\n    }\n}\n\nclass Market\n{\n    public int Run()\n    {\n        Pouch<int> coins = new Pouch<int>();\n        coins.Add(3);\n        Pouch<string> notes = new Pouch<string>();\n        notes.Add(\"hi\");\n        return coins.Last() + Tricks.Twice(notes.Last()).Count;\n    }\n}",
+  "commonMistakes": [
+    {
+      "pt": "Esquecer o argumento de tipo: new Caixa() em vez de new Caixa<int>() não compila. Num método genérico o compilador deduz o T pelos argumentos, mas se não conseguir (Maior(1, \"a\")), escreve-o: Maior<int>(1, 2).",
+      "en": "Forgetting the type argument: new Box() instead of new Box<int>() does not compile. With a generic method the compiler works out T from the arguments, but if it cannot (Bigger(1, \"a\")), write it out: Bigger<int>(1, 2)."
+    },
+    {
+      "pt": "Usar >, < ou CompareTo num T sem restrição: o compilador não sabe nada sobre T. Acrescenta where T : IComparable<T> e usa x.CompareTo(y); o operador > não serve para um T genérico.",
+      "en": "Using >, < or CompareTo on an unconstrained T: the compiler knows nothing about T. Add where T : IComparable<T> and use x.CompareTo(y); the > operator does not work on a generic T."
+    },
+    {
+      "pt": "Devolver null ou 0 num método que devolve T: o T pode ser qualquer tipo. Devolve default (o valor por omissão de T) ou lança uma exceção.",
+      "en": "Returning null or 0 from a method that returns T: T can be any type. Return default (the default value of T) or throw an exception."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/fundamentals/types/generics"
+}

@@ -58,4 +58,21 @@ public class PlayerCodePrecheckTests
     {
         Assert.Null(PlayerCodePrecheck.Check("int a = 1;\nif (a > 0) { a++; }"));
     }
+
+    [Fact]
+    public void CheckLength_CodeOverTheLimit_RejectedWithoutLine()
+    {
+        var result = PlayerCodePrecheck.CheckLength(new string('a', PlayerCodePrecheck.MaxLength + 1));
+
+        Assert.NotNull(result);
+        Assert.Null(result.Line);
+        Assert.Equal("O feitiço é comprido demais (mais de 20 000 caracteres).", result.Reason.Pt);
+        Assert.Equal("The spell is too long (more than 20,000 characters).", result.Reason.En);
+    }
+
+    [Fact]
+    public void CheckLength_CodeExactlyAtTheLimit_Accepted()
+    {
+        Assert.Null(PlayerCodePrecheck.CheckLength(new string(' ', PlayerCodePrecheck.MaxLength - 1) + "a"));
+    }
 }

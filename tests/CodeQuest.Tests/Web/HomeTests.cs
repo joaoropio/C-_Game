@@ -292,7 +292,7 @@ public sealed class HomeTests : BunitContext
 
         var worlds = cut.FindAll("section.world");
         Assert.All(worlds.SkipLast(1), world => Assert.Empty(world.QuerySelectorAll(".next-world")));
-        Assert.Contains("Mundo 4 · Genéricos, lambdas e LINQ — em breve", worlds.Last().QuerySelector(".next-world")!.TextContent);
+        Assert.Contains("Mundo 5 · Async, ficheiros e padrões de design — em breve", worlds.Last().QuerySelector(".next-world")!.TextContent);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class HomeTests : BunitContext
         Assert.Equal("The Arcane Library", worlds[1].QuerySelector("h2.world-name")!.TextContent);
         Assert.Equal("World 3 · Third floor", worlds[2].QuerySelector(".world-floor")!.TextContent);
         Assert.Equal("The Enchanted Bestiary", worlds[2].QuerySelector("h2.world-name")!.TextContent);
-        Assert.Contains("World 4 · Generics, lambdas and LINQ — coming soon", worlds.Last().QuerySelector(".next-world")!.TextContent);
+        Assert.Contains("World 5 · Async, files and design patterns — coming soon", worlds.Last().QuerySelector(".next-world")!.TextContent);
     }
 
     [Fact]

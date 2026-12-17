@@ -1,0 +1,27 @@
+{
+  "id": "22-linq",
+  "world": 4,
+  "number": 22,
+  "title": { "pt": "O Funil do Alquimista", "en": "The Alchemist's Funnel" },
+  "story": {
+    "pt": "No laboratório da torre, o alquimista despeja frascos inteiros de ingredientes num funil e o funil separa-os, ordena-os e conta-os sozinho. É o LINQ: perguntas à lista o que queres em vez de a percorrer à mão. O nível já te dá a classe Ingredient, com Name (string), Power (int) e Kind (string), por exemplo new Ingredient(\"rose\", 5, \"herb\"). Escreve static class Alchemy com três métodos public static. List<string> StrongNames(List<Ingredient> items) devolve os nomes dos ingredientes com Power maior ou igual a 5, por ordem alfabética, e os nomes repetidos ficam repetidos. int TotalPower(List<Ingredient> items) devolve a soma do Power de todos. Dictionary<string, int> CountByKind(List<Ingredient> items) devolve quantos ingredientes há de cada Kind: com rose (herb), ash (herb) e iron (metal) dá herb 2 e metal 1. Os três devolvem coisas novas e não mexem na lista recebida. Podes usar ciclos, mas só com LINQ chegas às três estrelas.",
+    "en": "In the tower's laboratory the alchemist pours whole flasks of ingredients into a funnel and the funnel sorts, orders and counts them by itself. That is LINQ: you ask the list for what you want instead of walking through it by hand. The level already gives you the Ingredient class, with Name (string), Power (int) and Kind (string), for example new Ingredient(\"rose\", 5, \"herb\"). Write static class Alchemy with three public static methods. List<string> StrongNames(List<Ingredient> items) returns the names of the ingredients with Power greater than or equal to 5, in alphabetical order, and repeated names stay repeated. int TotalPower(List<Ingredient> items) returns the sum of the Power of all of them. Dictionary<string, int> CountByKind(List<Ingredient> items) returns how many ingredients there are of each Kind: with rose (herb), ash (herb) and iron (metal) it gives herb 2 and metal 1. All three return new things and do not touch the list they receive. You may use loops, but only LINQ reaches three stars."
+  },
+  "concept": {
+    "pt": "LINQ são métodos que se encadeiam numa lista (using System.Linq, já incluído aqui). Cada um faz uma pergunta: Where(m => m.Hp > 10) guarda só os que cumprem a condição, Select(m => m.Name) transforma cada um noutra coisa, OrderBy(m => m.Name) ordena, Sum(m => m.Hp) soma, Count() conta, GroupBy(m => m.Type) separa em grupos. O parâmetro da lambda (m) é um item da lista. Where, Select e OrderBy não devolvem uma List: devolvem uma sequência que só é calculada quando a pedes, por isso acaba com .ToList() (ou .ToDictionary(chave, valor) para um dicionário). Exemplo: monsters.Where(m => m.Hp > 10).Select(m => m.Name).ToList() dá a lista dos nomes dos monstros fortes. Um método com corpo em expressão, static int Total(List<Monster> monsters) => monsters.Sum(m => m.Hp);, conta como uma só instrução. Nenhum destes métodos muda a lista original.",
+    "en": "LINQ is a set of methods you chain onto a list (using System.Linq, already included here). Each one asks a question: Where(m => m.Hp > 10) keeps only those that meet the condition, Select(m => m.Name) turns each one into something else, OrderBy(m => m.Name) sorts, Sum(m => m.Hp) adds up, Count() counts, GroupBy(m => m.Type) splits into groups. The lambda parameter (m) is one item of the list. Where, Select and OrderBy do not return a List: they return a sequence that is only worked out when you ask for it, so finish with .ToList() (or .ToDictionary(key, value) for a dictionary). Example: monsters.Where(m => m.Hp > 10).Select(m => m.Name).ToList() gives the list of the names of the strong monsters. A method with an expression body, static int Total(List<Monster> monsters) => monsters.Sum(m => m.Hp);, counts as a single statement. None of these methods changes the original list."
+  },
+  "hints": [
+    {
+      "pt": "StrongNames é uma cadeia: Where para o Power, Select para ficar só com o Name, OrderBy para ordenar e ToList no fim, porque o método promete uma List<string>. TotalPower é só Sum(item => item.Power).",
+      "en": "StrongNames is a chain: Where for the Power, Select to keep just the Name, OrderBy to sort and ToList at the end, because the method promises a List<string>. TotalPower is just Sum(item => item.Power)."
+    },
+    {
+      "pt": "Para CountByKind, GroupBy(item => item.Kind) separa por Kind e cada grupo tem Key e Count(). Acaba com ToDictionary(group => group.Key, group => group.Count()). Com => depois da assinatura, cada método é uma só instrução.",
+      "en": "For CountByKind, GroupBy(item => item.Kind) splits by Kind and each group has a Key and a Count(). Finish with ToDictionary(group => group.Key, group => group.Count()). With => after the signature, each method is a single statement."
+    }
+  ],
+  "maxStatementsForThreeStars": 3,
+  "grimoirePageId": "linq",
+  "sceneLabel": { "pt": "Um funil a separar ingredientes", "en": "A funnel sorting ingredients" }
+}

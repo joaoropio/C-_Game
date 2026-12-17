@@ -27,7 +27,7 @@ public class LevelSolutionTests
 
     private Task<RunResult> Run(Level level, string playerCode) =>
         _runner.RunAsync(
-            new RunRequest(level.Template, playerCode, level.ValidationSource),
+            new RunRequest(level.Template, playerCode, level.ValidationSource, level.World),
             Language.En,
             CancellationToken.None);
 
@@ -2159,5 +2159,3220 @@ public class LevelSolutionTests
         var result = Assert.IsType<ChecksFailed>(await Run(level, Golem(armor: "public int backing;\n    public int Armor { get => backing; private set => backing = value; }")));
 
         Assert.Contains(new CheckOutcome("public fields", "none", "backing"), result.Checks);
+    }
+
+    private const string FlaskClass =
+        "class Flask<T>\n{\n    private T? item;\n\n    public bool IsEmpty { get; private set; } = true;\n\n    public void Put(T value)\n    {\n        item = value;\n        IsEmpty = false;\n    }\n\n    public T Take()\n    {\n        if (IsEmpty)\n        {\n            throw new InvalidOperationException(\"The flask is empty.\");\n        }\n\n        IsEmpty = true;\n        return item!;\n    }\n}\n\n";
+
+    private const string LargerMethod =
+        "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a.CompareTo(b) >= 0 ? a : b; }";
+
+    private static string Flasks(string flask = FlaskClass, string larger = LargerMethod) =>
+        flask + "static class Shelf\n{\n    " + larger + "\n}";
+
+    [Fact]
+    public async Task Level18_Solution_RunsTheTwentyFiveChecksWithinTheStarLimit()
+    {
+        var level = Find("18-generics");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(25, result.Checks.Count);
+        Assert.Equal(
+            [
+                "generic class", "T", "T", "static class", "where T : IComparable<T>",
+                "true", "false", "5", "8", "true", "throws InvalidOperationException", "throws InvalidOperationException", "true",
+                "\"moon\"", "\"sun\"", "false", "throws InvalidOperationException",
+                "2.5", "true",
+                "7", "9", "10", "\"bee\"", "\"pear\"", "1.5",
+            ],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(7, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskOfObject_IsRejected()
+    {
+        var level = Find("18-generics");
+        var flask = "class Flask\n{\n    private object? item;\n    public bool IsEmpty { get; private set; } = true;\n    public void Put(object value) { item = value; IsEmpty = false; }\n    public object Take() { IsEmpty = true; return item!; }\n}\n\n";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(flask)));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>)", "generic class", "not generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Flask is not generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskKeepingEverythingAsText_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("private T? item;", "private string? item;").Replace("item = value;", "item = value?.ToString();").Replace("return item!;", "return (T)(object)item!;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "throws InvalidCastException"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<string>(); f.Put(\"moon\"); f.Take()", "\"moon\"", "\"moon\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerOnlyForInt_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static int Larger(int a, int b) { return a > b ? a : b; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "Larger is not generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("Shelf.Larger(\"ant\", \"bee\")", "\"bee\"", "Larger is not generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerAlwaysReturningTheFirst_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Shelf.Larger(3, 7)", "7", "3"), result.Checks);
+        Assert.Contains(new CheckOutcome("Shelf.Larger(\"ant\", \"bee\")", "\"bee\"", "\"ant\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerWithTheNonGenericIComparable_IsToldTheConstraint()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable { return a.CompareTo(b) >= 0 ? a : b; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "where T : IComparable"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_LargerWithNoConstraint_IsToldTheConstraint()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) { return a; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "no constraint"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeOnAnEmptyFlaskReturningDefault_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("throw new InvalidOperationException(\"The flask is empty.\");", "return default!;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Take()", "throws InvalidOperationException", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<string>(); f.Take()", "throws InvalidOperationException", "null"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeThatDoesNotEmptyTheFlask_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("        IsEmpty = true;\n        return", "        return"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take(); f.IsEmpty", "true", "false"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take(); f.Take()", "throws InvalidOperationException", "5"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_IsEmptyWrittenAsAMethod_IsReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass
+            .Replace("public bool IsEmpty { get; private set; } = true;", "private bool empty = true;\n\n    public bool IsEmpty() { return empty; }")
+            .Replace("IsEmpty = ", "empty = ")
+            .Replace("if (IsEmpty)", "if (empty)"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.IsEmpty", "true", "IsEmpty is a method: write it without ()"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeReturningNull_IsExplained()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("return item!;", "return null;"));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("Um T pode não aceitar null: usa default.", error.Explanation!.Pt);
+        Assert.Contains("Cannot convert null to type parameter 'T'", error.Message);
+    }
+
+    [Fact]
+    public async Task Level18_LargerComparingWithAnOperator_IsExplained()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) where T : IComparable<T> { return a > b ? a : b; }");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("The operators <, > don't work on just any T: use a.CompareTo(b) with where T : IComparable<T>.", error.Explanation!.En);
+        Assert.Contains("Operator '>' cannot be applied to operand", error.Message);
+    }
+
+    [Fact]
+    public async Task Level18_CompareToWithoutTheConstraint_IsExplained()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static T Larger<T>(T a, T b) { return a.CompareTo(b) >= 0 ? a : b; }");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("\"T\" ainda não sabe comparar: acrescenta where T : IComparable<T> à declaração.", error.Explanation!.Pt);
+        Assert.NotNull(error.Line);
+        Assert.Contains("CompareTo", error.Message);
+    }
+
+    [Fact]
+    public async Task Level18_IsEmptyAsAField_IsToldToMakeItAProperty()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("public bool IsEmpty { get; private set; } = true;", "public bool IsEmpty = true;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.IsEmpty", "true", "IsEmpty is a field: make it a property"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_NonGenericLargerBesideTheGenericOne_Passes()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: "public static int Larger(int a, int b) { return a > b ? a : b; }\n    " + LargerMethod);
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level18_TwoGenericLargers_AreReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(larger: LargerMethod + "\n    public static T Larger<T>(T a, int b) where T : IComparable<T> { return a; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Shelf.Larger(3, 7)", "7", "two Larger methods: keep only one"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Shelf).Larger", "where T : IComparable<T>", "two Larger methods: keep only one"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_PutThatReturnsAValue_IsToldItMustReturnVoid()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("public void Put(T value)", "public bool Put(T value)").Replace("IsEmpty = false;\n    }", "IsEmpty = false;\n        return true;\n    }"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Put must return void"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("public static T Larger<T>(T a, string b) where T : IComparable<T> { return a; }", "Larger must take (T a, T b)")]
+    [InlineData("public static T Larger<T, U>(T a, T b) where T : IComparable<T> { return a; }", "Larger must have exactly one type parameter")]
+    public async Task Level18_LargerWithTheWrongShape_IsExplainedNotCrashed(string larger, string explained)
+    {
+        var level = Find("18-generics");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(larger: larger)));
+
+        Assert.Contains(new CheckOutcome("Shelf.Larger(3, 7)", "7", explained), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_PutOverloadedWithObject_Passes()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("    public T Take()", "    public void Put(object value) { }\n\n    public T Take()"));
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level18_PutTwiceForTheSameType_IsReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("    public T Take()", "    public void Put(int value) { }\n\n    public T Take()"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "two Put(int) methods: keep only one"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskWithTwoTypeParameters_IsReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("class Flask<T>", "class Flask<T, U>"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>)", "generic class", "Flask must have exactly one type parameter"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Flask must have exactly one type parameter"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_AbstractFlask_IsReported()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("class Flask<T>", "abstract class Flask<T>"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>)", "generic class", "abstract class: Flask must be a plain class"), result.Checks);
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(5); f.Take()", "5", "Flask is abstract: it must be a plain class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_FlaskKeepingACopyOfAnArray_IsRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass.Replace("return item!;", "return item is int[] numbers ? (T)(object)numbers.Clone() : item!;"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int[]>(); var a = new[] { 1, 2 }; f.Put(a); f.Take() is a", "true", "false"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_FlasksSharingTheirContent_AreRejected()
+    {
+        var level = Find("18-generics");
+        var code = Flasks(FlaskClass
+            .Replace("private T? item;", "private static T? item;")
+            .Replace("public bool IsEmpty { get; private set; } = true;", "private static bool empty = true;\n\n    public bool IsEmpty => empty;")
+            .Replace("IsEmpty = ", "empty = ")
+            .Replace("if (IsEmpty)", "if (empty)"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var f = new Flask<int>(); f.Put(1); new Flask<int>().IsEmpty", "true", "false"), result.Checks);
+    }
+
+    private const string BrewDelegate = "delegate int Brew(int power);\n\n";
+
+    private static string Cauldron(
+        string applyTwice = "return brew(brew(power));",
+        string parameters = "Brew brew, int power",
+        string brew = BrewDelegate,
+        string extra = "") =>
+        brew
+        + "static class Cauldron\n{\n    public static int Double(int p) { return p * 2; }\n\n    public static int AddOne(int p) { return p + 1; }\n\n"
+        + "    public static int ApplyTwice(" + parameters + ") { " + applyTwice + " }\n" + extra + "}";
+
+    private const string CountingCase = "var calls = 0; Cauldron.ApplyTwice(p => { calls++; return p + 1; }, 5)";
+
+    [Fact]
+    public async Task Level19_Solution_RunsTheThirteenChecksWithinTheStarLimit()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(13, result.Checks.Count);
+        Assert.Equal(
+            ["delegate", "int (int)", "static class", "Brew, int", "8", "5", "12", "5", "20", "12", "22", "7", "2"],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceIgnoringTheBrew_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return power;")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "3"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithDoubleWrittenInsteadOfTheBrew_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return Double(Double(power));")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "12"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithTheResultHardCoded_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return power * 4;")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "12"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(p => p * 3 + 1, 2)", "22", "8"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceCallingTheBrewOnce_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(power);")));
+
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "1"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceCallingTheBrewThreeTimes_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(brew(brew(power)));")));
+
+        Assert.Contains(new CheckOutcome(CountingCase + "; calls", "2", "3"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceAddingTwoCallsOnTheSameValue_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("return brew(power) + brew(power);")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "8"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceDroppingTheFirstResult_IsRejected()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Cauldron("brew(power); return brew(power);")));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewAsAnInterface_IsToldItMustBeADelegate()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(
+            "return brew.Invoke(brew.Invoke(power));",
+            brew: "interface Brew\n{\n    int Invoke(int power);\n}\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew)", "delegate", "interface"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "Brew is not a delegate"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Brew is not a delegate"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewAsAClass_IsToldItMustBeADelegate()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("return power;", brew: "class Brew\n{\n}\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew)", "delegate", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceTakingAFuncInsteadOfTheBrew_IsToldTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Func<int, int> brew, int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Func<int, int>, int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "no ApplyTwice(Brew, int)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceBesideAnOverloadWithAFunc_Passes()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int ApplyTwice(Func<int, int> brew, int power) { return brew(brew(power)); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level19_BrewWithTheWrongReturnType_IsToldTheSignature()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("brew(power); brew(power);", brew: "delegate void Brew(int power);\n\n").Replace("int ApplyTwice", "void ApplyTwice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "void (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Brew must take an int and return an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewWithTwoParameters_IsToldTheSignature()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron("return brew(power, power);", brew: "delegate int Brew(int a, int b);\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "int (int, int)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_BrewDeclaredInsideTheCauldron_Passes()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(brew: "").Replace("static class Cauldron\n{\n", "static class Cauldron\n{\n    public delegate int Brew(int power);\n\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level19_CauldronNotStatic_IsToldItMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static class Cauldron", "class Cauldron");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Cauldron)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_DoubleOnDoubles_IsToldItMustTakeAnInt()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int Double(int p) { return p * 2; }", "double Double(double p) { return p * 2; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must take an int and return an int"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must take an int and return an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_AddOneMissing_IsReported()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("AddOne", "Increase");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.AddOne(4)", "5", "no AddOne"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceMissing_IsReported()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("ApplyTwice", "Twice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "no ApplyTwice"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceReturningTheDelegateItself_IsExplained()
+    {
+        var level = Find("19-delegates");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Cauldron("return brew;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("Cannot implicitly convert type 'Brew' to 'int'", error.Message);
+    }
+
+    [Fact]
+    public async Task Level19_PassingTheResultOfACallInsteadOfTheMethod_IsExplained()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int Demo() { return ApplyTwice(Double(3), 3); }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("cannot convert from 'int' to 'Brew'", error.Message);
+        Assert.Equal("Pass the method without parentheses: Double.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level19_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(extra: "\n    public static int Demo() { return ApplyTwice((a, b) => a + b, 3); }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Delegate 'Brew' does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("Brew", error.Explanation!.En);
+    }
+
+    private static string Bell(
+        string rang = "public event Action<int>? Rang;",
+        string ring = "Rang?.Invoke(times);",
+        string extra = "",
+        string header = "class Bell",
+        string ringSignature = "public void Ring(int times)") =>
+        header + "\n{\n    " + rang + "\n\n    " + ringSignature + " { " + ring + " }\n" + extra + "}";
+
+    private const string CustomEvent =
+        "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { handlers -= value; } }";
+
+    private const string OneSubscriberCase = "var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(3); got";
+
+    private const string NoSubscribersCase = "new Bell().Ring(1)";
+
+    private const string UnsubscribedCase = "b.Rang += handler; b.Ring(1); b.Rang -= handler; b.Ring(2); got";
+
+    private const string SecondSubscriberCase = "b.Rang += n => first.Add(n); b.Rang += n => second.Add(n); b.Ring(4); second";
+
+    private const string AnotherBellCase = "var b = new Bell(); var other = new Bell(); b.Rang += n => got.Add(n); other.Ring(5); got";
+
+    [Fact]
+    public async Task Level20_Solution_RunsTheTwelveChecksWithinTheStarLimit()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(12, result.Checks.Count);
+        Assert.Equal(
+            ["event", "Action<int>", "int", "{ 3 }", "{ 7, 2 }", "{ 4 }", "{ 4 }", "no exception", "{ 1 }", "{ 1 }", "{ 1, 2 }", "{ }"],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(1, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level20_Starter_FailsBecauseThereIsNoEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "no Rang"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "no Rang"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAPublicDelegateField_IsToldItMustBeAnEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "field"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAProperty_IsToldItMustBeAnEvent()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public Action<int>? Rang { get; set; }")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "property"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangNotPublic_IsToldItMustBePublic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "event Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "non-public event"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangAsAnEventWithoutTheInt_IsToldItsType()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action? Rang;", ring: "Rang?.Invoke();");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "Action"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an Action<int> event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_StaticEvent_IsToldItMustNotBeStatic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(rang: "public static event Action<int>? Rang;")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "static event"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must not be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_EventSharedByAllBellsThroughAStaticField_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private static Action<int>? shared;\n\n    public event Action<int>? Rang { add { shared += value; } remove { shared -= value; } }",
+            ring: "shared?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(AnotherBellCase, "{ }", "{ 5 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingWithoutTheQuestionMark_ThrowsWithNoSubscribers()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "Rang.Invoke(times);")));
+
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome(UnsubscribedCase, "{ 1 }", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNotifyingOnlyTheFirstSubscriber_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? only;\n\n    public event Action<int>? Rang { add { only ??= value; } remove { only = null; } }",
+            ring: "only?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(SecondSubscriberCase, "{ 4 }", "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingPassingAFixedValue_IsRejected()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "Rang?.Invoke(3);")));
+
+        Assert.Contains(new CheckOutcome("var b = new Bell(); b.Rang += n => got.Add(n); b.Ring(7); b.Ring(2); got", "{ 7, 2 }", "{ 3, 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingRingingTheEventOncePerTime_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "for (int i = 0; i < times; i++) { Rang?.Invoke(times); }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "{ 3, 3, 3 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_UnsubscribingAlsoRemovingTheOthers_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { handlers = null; } }",
+            ring: "handlers?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("b.Rang += a; b.Rang += c; b.Ring(1); b.Rang -= a; b.Ring(2); c", "{ 1, 2 }", "{ 1 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNeverStoppingAfterUnsubscribe_IsRejected()
+    {
+        var level = Find("20-events");
+        var code = Bell(
+            rang: "private Action<int>? handlers;\n\n    public event Action<int>? Rang { add { handlers += value; } remove { } }",
+            ring: "handlers?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(UnsubscribedCase, "{ 1 }", "{ 1, 2 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingWithoutParameters_IsToldTheParameters()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(1);", ringSignature: "public void Ring()");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", ""), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must take one int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingStatic_IsToldItMustNotBeStatic()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "", ringSignature: "public static void Ring(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "int"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not be static"), result.Checks);
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "Ring must not be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingGeneric_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("20-events");
+        var code = Bell(ringSignature: "public void Ring<T>(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingNotPublic_IsToldItMustBePublic()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ringSignature: "void Ring(int times)")));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingTakingAByRefInt_IsToldTheParameters()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(times);", ringSignature: "public void Ring(ref int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "ref int"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must take one int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellWithoutAParameterlessConstructor_IsToldSo()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell(int size) { }\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell needs a public constructor without parameters"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellAbstract_IsToldItCannotBeCreated()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "abstract class Bell")));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell must not be abstract or static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellGeneric_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "class Bell<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "Bell must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellMissing_IsReported()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(header: "class Clapper")));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "no Bell"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_ConstructorThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { throw new InvalidOperationException(); }\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_AddAccessorThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int>? Rang { add { throw new ArgumentException(\"no\"); } remove { } }", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "throws ArgumentException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingThatThrowsAnException_IsReportedAsThrows()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Bell(ring: "throw new InvalidOperationException();")));
+
+        Assert.Contains(new CheckOutcome(NoSubscribersCase, "no exception", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_IfNotNullThenCall_PassesWithMoreStatements()
+    {
+        var level = Find("20-events");
+
+        var result = Assert.IsType<Passed>(await Run(level, Bell(ring: "if (Rang != null) { Rang(times); }")));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level20_EventWithItsOwnAccessors_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: CustomEvent, ring: "handlers?.Invoke(times);");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_RaisingThroughAnOnMethod_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "OnRang(times);", extra: "\n    private void OnRang(int times) { Rang?.Invoke(times); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_SubscribingALambdaThatTakesNothing_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public void Demo() { Rang += () => { }; }\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"Action<int>\" takes 1 parameter, but the lambda has 0.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_AssigningTheEventFromOutsideTheClass_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell() + "\n\nclass Watchman\n{\n    public void Silence(Bell bell) { bell.Rang = null; }\n}";
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_RaisingTheEventFromOutsideTheClass_IsExplained()
+    {
+        var level = Find("20-events");
+        var code = Bell() + "\n\nclass Watchman\n{\n    public void Shout(Bell bell) { bell.Rang(1); }\n}";
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Outside the class \"Bell\" you can only use += or -= on the event \"Rang\".", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level20_SubscriberThatRingsTheSameBell_EndsInInfiniteRecursionAndTheServerSurvives()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { Rang += n => Ring(n); }\n");
+
+        var result = Assert.IsType<RuntimeError>(await Run(level, code));
+
+        Assert.Contains("itself", result.Explanation.En);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_SubscriberThatNeverReturns_TimesOut()
+    {
+        var level = Find("20-events");
+        var code = Bell(extra: "\n    public Bell() { Rang += n => { while (true) { } }; }\n");
+
+        Assert.IsType<TimedOut>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_AddAccessorThatSubscribesItself_EndsInInfiniteRecursion()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int>? Rang { add { Rang += value; } remove { } }", ring: "");
+
+        Assert.IsType<RuntimeError>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level20_RingLoopingForever_TimesOut()
+    {
+        var level = Find("20-events");
+
+        Assert.IsType<TimedOut>(await Run(level, Bell(ring: "while (true) { Rang?.Invoke(times); }")));
+    }
+
+    [Fact]
+    public async Task Level19_InstanceApplyTwice_IsToldItMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static class Cauldron", "class Cauldron").Replace("public static int ApplyTwice", "public int ApplyTwice");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "ApplyTwice must be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_CauldronWithInstanceMethods_IsToldTheyMustBeStatic()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("static ", "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.AddOne(4)", "5", "AddOne must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.AddOne, 3)", "5", "AddOne must be static"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_GenericDouble_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int Double(int p)", "int Double<T>(int p)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.Double(4)", "8", "Double must not be generic"), result.Checks);
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "Double must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_GenericApplyTwice_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron().Replace("int ApplyTwice(", "int ApplyTwice<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice(Cauldron.Double, 3)", "12", "ApplyTwice must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithARefParameter_ShowsTheRefInTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Brew brew, ref int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, ref int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level19_ApplyTwiceWithAnInParameter_ShowsTheInInTheParameters()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(parameters: "Brew brew, in int power");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Cauldron.ApplyTwice parameters", "Brew, int", "Brew, in int"), result.Checks);
+    }
+
+    private static string Charms(
+        string multiplier = "return x => x * factor;",
+        string above = "return x => x > limit;",
+        string apply = "var result = new List<int>(); foreach (var item in items) { result.Add(f(item)); } return result;",
+        string applyParameters = "List<int> items, Func<int, int> f",
+        string multiplierType = "Func<int, int>",
+        string applyType = "List<int>",
+        string header = "static class Charms",
+        string extra = "") =>
+        header + "\n{\n    public static " + multiplierType + " Multiplier(int factor) { " + multiplier + " }\n\n"
+        + "    public static Func<int, bool> Above(int limit) { " + above + " }\n\n"
+        + "    public static " + applyType + " Apply(" + applyParameters + ") { " + apply + " }\n" + extra + "}";
+
+    private const string MultiplierThreeCase = "Charms.Multiplier(3)(4)";
+
+    private const string TwoMultipliersCase = "var f3 = Charms.Multiplier(3); var f5 = Charms.Multiplier(5); f3(2)";
+
+    private const string TwoLimitsCase = "var low = Charms.Above(10); var high = Charms.Above(100); high(50)";
+
+    private const string SeenCase = "var seen = { }; Charms.Apply({ 4, 5, 6 }, n => { seen.Add(n); return n; }); seen";
+
+    private const string CallsCase = "var calls = 0; Charms.Apply({ 5, 6, 7 }, n => { calls++; return n; }); calls";
+
+    private const string InputCase = "var items = { 1, 2, 3 }; Charms.Apply(items, n => n * 2); items";
+
+    private const string SameListCase = "var items = { 1, 2, 3 }; ReferenceEquals(Charms.Apply(items, n => n * 2), items)";
+
+    [Fact]
+    public async Task Level21_Solution_RunsTheTwentyTwoChecksWithinTheStarLimit()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(22, result.Checks.Count);
+        Assert.Equal(
+            [
+                "static class", "Func<int, int>", "Func<int, bool>", "List<int>, Func<int, int>", "List<int>",
+                "12", "10", "-14", "6", "15", "true", "false", "false", "true", "false",
+                "{ 2, 4, 6 }", "{ 11, 12, 13 }", "{ }", "3", "{ 4, 5, 6 }", "{ 1, 2, 3 }", "false",
+            ],
+            result.Checks.Select(check => check.Expected));
+        Assert.True(result.StatementCount <= level.MaxStatementsForThreeStars);
+        Assert.Equal(6, level.MaxStatementsForThreeStars);
+    }
+
+    [Fact]
+    public async Task Level21_Starter_FailsBecauseTheFunctionsDoNothingAndApplyHasNoFunction()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierIgnoringTheFactor_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return x => x * 2;")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "8"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningTheSameFunctionEveryTime_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "cached ??= x => x * factor; return cached;",
+            extra: "\n    private static Func<int, int>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier(5)(2)", "10", "6"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "6"), result.Checks.Where(check => check.Case == TwoMultipliersCase));
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierKeepingTheFactorInAStaticField_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "last = factor; return x => x * last;",
+            extra: "\n    private static int last;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "10"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningTheResultInsteadOfAFunction_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return factor * 2;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Cannot implicitly convert type 'int' to 'System.Func<int, int>'", error.Message);
+        Assert.Contains("The value is of type int, but", error.Explanation?.En);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierWithoutTheLambdaParameter_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return factor * x;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("'x' does not exist", error.Message);
+        Assert.Contains("declare the variable \"x\"", error.Explanation?.En);
+    }
+
+    [Fact]
+    public async Task Level21_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Charms(multiplier: "return (x, y) => x * factor;")));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("2", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningAFuncOfLongs_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(multiplier: "return x => x * factor;", multiplierType: "Func<long, long>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Func<long, long>"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must return Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningACustomDelegate_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = "delegate int Times(int x);\n\n" + Charms(multiplierType: "Times");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Times"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoMultipliersCase, "6", "Multiplier must return Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierReturningNull_IsReported()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return null!;")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier returned null instead of a function"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierTakingALong_IsToldItMustTakeAnInt()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier(int factor)", "Multiplier(long factor)").Replace("x * factor", "(int)(x * factor)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "Multiplier must take an int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierBesideAnOverloadOfAnotherShape_Passes()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(extra: "\n    public static Func<int, int> Multiplier(string name) { return x => x; }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level21_InstanceMultiplier_IsToldItMustBeStatic()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("static class Charms", "class Charms").Replace("public static Func<int, int> Multiplier", "public Func<int, int> Multiplier");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_PrivateMultiplier_IsToldItMustBePublic()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("public static Func<int, int> Multiplier", "static Func<int, int> Multiplier");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must be public"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericMultiplier_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier(int factor)", "Multiplier<T>(int factor)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "Multiplier must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_MultiplierMissing_IsReported()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Multiplier", "Scale");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "no Multiplier"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_CharmsMissing_IsReported()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(header: "static class Spells");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "no Charms"), result.Checks);
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "no Charms"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericCharms_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(header: "static class Charms<T>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Charms)", "static class", "Charms must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveWithGreaterOrEqual_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x >= limit;")));
+
+        Assert.Contains(new CheckOutcome("Charms.Above(10)(10)", "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveWithLessThan_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x < limit;")));
+
+        Assert.Contains(new CheckOutcome("Charms.Above(10)(11)", "true", "false"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveIgnoringTheLimit_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(above: "return x => x > 10;")));
+
+        Assert.Contains(new CheckOutcome(TwoLimitsCase, "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveKeepingTheLimitInAStaticField_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(above: "last = limit; return x => x > last;", extra: "\n    private static int last;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("var low = Charms.Above(10); var high = Charms.Above(100); low(50)", "true", "false"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_AboveReturningAnIntFunction_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Func<int, bool> Above(int limit) { return x => x > limit; }", "Func<int, int> Above(int limit) { return x => x; }");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Above returns", "Func<int, bool>", "Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyNotCallingTheFunction_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var item in items) { result.Add(item); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply({ 1, 2, 3 }, Charms.Multiplier(2))", "{ 2, 4, 6 }", "{ 1, 2, 3 }"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyChangingTheInputList_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "for (var i = 0; i < items.Count; i++) { items[i] = f(items[i]); } return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(InputCase, "{ 1, 2, 3 }", "{ 2, 4, 6 }"), result.Checks);
+        Assert.Contains(new CheckOutcome(SameListCase, "false", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningTheInputListUntouched_IsRejected()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(apply: "return items;")));
+
+        Assert.Contains(new CheckOutcome(SameListCase, "false", "true"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyCallingTheFunctionTwicePerItem_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var item in items) { f(item); result.Add(f(item)); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "6"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyGoingBackwards_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); for (var i = items.Count - 1; i >= 0; i--) { result.Insert(0, f(items[i])); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(SeenCase, "{ 4, 5, 6 }", "{ 6, 5, 4 }"), result.Checks);
+        Assert.Contains(new CheckOutcome("Charms.Apply({ 1, 2, 3 }, Charms.Multiplier(2))", "{ 2, 4, 6 }", "{ 2, 4, 6 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplySkippingTheLastItem_IsRejected()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); for (var i = 0; i < items.Count - 1; i++) { result.Add(f(items[i])); } return result;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "2"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyWithoutTheFunctionParameter_IsToldTheParameters()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items;", applyParameters: "List<int> items");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must take a List<int> and a Func<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingAConverter_IsToldTheParameters()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items.ConvertAll(f);", applyParameters: "List<int> items, Converter<int, int> f");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, Converter<int, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningAnEnumerable_IsToldTheReturnType()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return items.Select(f);", applyType: "IEnumerable<int>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply returns", "List<int>", "IEnumerable<int>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must return List<int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_GenericApply_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "return new List<int>();").Replace("Apply(", "Apply<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyWithAStatementLambdaAndMethodGroups_Passes()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(
+            multiplier: "return x => { var product = x * factor; return product; };",
+            above: "return (int x) => x > limit;",
+            apply: "return items.ConvertAll(item => f(item));");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level21_FunctionThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(multiplier: "return x => throw new InvalidOperationException();")));
+
+        Assert.Contains(new CheckOutcome(MultiplierThreeCase, "12", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_FunctionThatCallsItselfThroughACapturedVariable_EndsInInfiniteRecursionAndTheServerSurvives()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(multiplier: "Func<int, int>? self = null; self = x => self!(x); return self;");
+
+        var result = Assert.IsType<RuntimeError>(await Run(level, code));
+
+        Assert.Contains("itself", result.Explanation.En);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_LambdaThatCallsItsOwnMethod_EndsInInfiniteRecursion()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<RuntimeError>(await Run(level, Charms(above: "return x => Above(limit)(x);")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_ApplyCallingItself_EndsInInfiniteRecursion()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<RuntimeError>(await Run(level, Charms(apply: "return Apply(items, f);")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level21_ReturnedFunctionLoopingForever_TimesOut()
+    {
+        var level = Find("21-lambdas");
+
+        Assert.IsType<TimedOut>(await Run(level, Charms(multiplier: "return x => { while (true) { } };")));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Theory]
+    [InlineData("Rang(times);")]
+    [InlineData("Rang.Invoke(times);")]
+    [InlineData("Rang?.Invoke(times);")]
+    public async Task Level20_RangAsAnEventWithoutTheInt_RaisedWithTheInt_IsExplained(string raise)
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action? Rang;", ring: raise);
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"Rang\" is an Action: it takes no values. To send an int, use Action<int>.", error.Explanation!.En);
+        Assert.Equal("\"Rang\" é um Action: não leva valores. Para enviar um int, usa Action<int>.", error.Explanation.Pt);
+    }
+
+    private const string Outer = "class Outer<T>\n{\n    public class In { }\n\n    public delegate void D(int x);\n}\n\n";
+
+    [Fact]
+    public async Task Level20_RangOfATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(rang: "public event Outer<int>.D? Rang;", ring: "Rang?.Invoke(times);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "D"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang must be an Action<int> event"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangFieldOfATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(rang: "public Outer<int>.In? Rang;", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang type", "Action<int>", "In"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "field"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingTakingATypeNestedInAGenericClass_IsToldItsParametersWithoutFailing()
+    {
+        var level = Find("20-events");
+        var code = Outer + Bell(ring: "", ringSignature: "public void Ring(Outer<int>.In times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Bell.Ring parameters", "int", "In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RangHiddenByTheDerivedBell_IsToldItCannotBeUsed()
+    {
+        var level = Find("20-events");
+        var code = "class Base\n{\n    public Action<int>? Rang { get; set; }\n}\n\n"
+            + Bell(header: "class Bell : Base", rang: "public new Func<int>? Rang { get; set; }", ring: "");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Bell).Rang", "event", "Rang is declared twice (new)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Rang is declared twice (new)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_RingReturningASpan_IsToldItMustNotReturnARefStruct()
+    {
+        var level = Find("20-events");
+        var code = Bell(ring: "Rang?.Invoke(times); return default;", ringSignature: "public Span<int> Ring(int times)");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Ring must not return a ref struct"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_BellAsARefStruct_IsToldItMustNotBeOne()
+    {
+        var level = Find("20-events");
+        var code = "ref struct Bell\n{\n    public void Ring(int times) { }\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OneSubscriberCase, "{ 3 }", "Bell must not be a ref struct"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level20_NoOpSubscriberInTheConstructor_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int> Rang;", ring: "Rang.Invoke(times);", extra: "\n    public Bell() { Rang += n => { }; }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level20_EventInitialisedWithAnEmptyDelegate_Passes()
+    {
+        var level = Find("20-events");
+        var code = Bell(rang: "public event Action<int> Rang = delegate { };", ring: "Rang(times);");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    private const string OuterInt = "class Outer<T>\n{\n    public class In { }\n\n    public delegate int D(int x);\n}\n\n";
+
+    [Fact]
+    public async Task Level21_MultiplierReturningATypeNestedInAGenericClass_IsToldTheReturnTypeWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(multiplierType: "Outer<int>.In", multiplier: "return new Outer<int>.In();");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Multiplier returns", "Func<int, int>", "In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingATypeNestedInAGenericClass_IsToldTheParametersWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(applyParameters: "List<int> items, Outer<int>.In f", apply: "return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, In"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyTakingADelegateNestedInAGenericClass_IsToldTheParametersWithoutFailing()
+    {
+        var level = Find("21-lambdas");
+        var code = OuterInt + Charms(applyParameters: "List<int> items, Outer<int>.D f", apply: "return items;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Charms.Apply parameters", "List<int>, Func<int, int>", "List<int>, D"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_CallingTheFunctionWithTwoValues_IsExplained()
+    {
+        var level = Find("21-lambdas");
+        var code = Charms(apply: "var result = new List<int>(); foreach (var i in items) { result.Add(f(i, i)); } return result;");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("\"f\" is a Func<int, int>: it takes 1 value.", error.Explanation!.En);
+        Assert.Equal("\"f\" é um Func<int, int>: leva 1 valor.", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level19_BrewTakingATypeNestedInAGenericClass_IsToldTheSignatureWithoutFailing()
+    {
+        var level = Find("19-delegates");
+        var code = Cauldron(
+            "return 0;",
+            parameters: "Brew brew, int power",
+            brew: "class Outer<T>\n{\n    public class Item { }\n}\n\ndelegate int Brew(Outer<int>.Item power);\n\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Brew) signature", "int (int)", "int (Item)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level18_TakeReturningATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("18-generics");
+        var flask = "class Outer<T>\n{\n    public class Item { }\n}\n\nclass Flask<T>\n{\n    public bool IsEmpty { get; private set; } = true;\n\n    public void Put(T value) { IsEmpty = false; }\n\n    public Outer<int>.Item Take() { return new Outer<int>.Item(); }\n}\n\n";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Flasks(flask)));
+
+        Assert.Contains(new CheckOutcome("typeof(Flask<>).Take returns", "T", "Item"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level21_ApplyReturningNull_IsToldItReturnedNoList()
+    {
+        var level = Find("21-lambdas");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Charms(apply: "return null!;")));
+
+        Assert.Contains(new CheckOutcome(CallsCase, "3", "Apply returned null instead of a list"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("Multiplier", "12", MultiplierThreeCase)]
+    [InlineData("Above", "true", "Charms.Above(10)(11)")]
+    public async Task Level21_FunctionNameUsedForAField_IsToldItMustBeAMethod(string name, string expected, string checkCase)
+    {
+        var level = Find("21-lambdas");
+        var code = Charms().Replace("Func<int, int> Multiplier(int factor)", "Func<int, int> Scale(int factor)")
+            .Replace("Func<int, bool> Above(int limit)", "Func<int, bool> Beyond(int limit)")
+            .Replace("\n}", "\n    public static int " + name + ";\n}");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(checkCase, expected, name + " must be a method"), result.Checks);
+    }
+
+    private const string StrongBody = "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name).ToList();";
+
+    private const string TotalBody = "return items.Sum(item => item.Power);";
+
+    private const string CountBody = "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Count());";
+
+    private static string Alchemy(
+        string strong = StrongBody,
+        string total = TotalBody,
+        string count = CountBody,
+        string strongType = "List<string>",
+        string countType = "Dictionary<string, int>",
+        string strongParameters = "List<Ingredient> items",
+        string header = "static class Alchemy",
+        string extra = "") =>
+        header + "\n{\n    public static " + strongType + " StrongNames(" + strongParameters + ") { " + strong + " }\n\n"
+        + "    public static int TotalPower(List<Ingredient> items) { " + total + " }\n\n"
+        + "    public static " + countType + " CountByKind(List<Ingredient> items) { " + count + " }\n" + extra + "}";
+
+    private const string LoopSolution = """
+        static class Alchemy
+        {
+            public static List<string> StrongNames(List<Ingredient> items)
+            {
+                var names = new List<string>();
+                foreach (var item in items)
+                {
+                    if (item.Power >= 5)
+                    {
+                        names.Add(item.Name);
+                    }
+                }
+
+                names.Sort();
+                return names;
+            }
+
+            public static int TotalPower(List<Ingredient> items)
+            {
+                var total = 0;
+                foreach (var item in items)
+                {
+                    total += item.Power;
+                }
+
+                return total;
+            }
+
+            public static Dictionary<string, int> CountByKind(List<Ingredient> items)
+            {
+                var counts = new Dictionary<string, int>();
+                foreach (var item in items)
+                {
+                    counts[item.Kind] = counts.GetValueOrDefault(item.Kind) + 1;
+                }
+
+                return counts;
+            }
+        }
+        """;
+
+    private const string MixedList = "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }";
+
+    private const string StrongMixedCase = "Alchemy.StrongNames(" + MixedList + ")";
+
+    private const string CountMixedCase = "Alchemy.CountByKind(" + MixedList + ")";
+
+    private const string TotalMixedCase = "Alchemy.TotalPower(" + MixedList + ")";
+
+    private const string AshGoldRose = "{ \"ash\", \"gold\", \"rose\" }";
+
+    private const string HerbMetalTwoEach = "{ \"herb\": 2, \"metal\": 2 }";
+
+    [Fact]
+    public async Task Level22_Solution_RunsTheTwentySixChecksAtTheStarLimit()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(26, result.Checks.Count);
+        Assert.Equal(
+            ["static class", "List<string>", "int", "Dictionary<string, int>"],
+            result.Checks.Take(4).Select(check => check.Expected));
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+        Assert.Equal(3, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level22_LoopSolution_PassesButNeedsMoreStatementsThanTheStarLimit()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<Passed>(await Run(level, LoopSolution));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars, $"{result.StatementCount} statements");
+    }
+
+    [Fact]
+    public async Task Level22_Starter_FailsBecauseTheMethodsReturnNothingUseful()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_FilterWithStrictlyGreaterThanFive_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(">= 5", "> 5"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames({ zinc:5:metal })", "{ \"zinc\" }", "{ }"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"ash\", \"gold\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesNotSorted_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".OrderBy(name => name)", ""));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"rose\", \"ash\", \"gold\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesSortedDescending_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace("OrderBy", "OrderByDescending"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "{ \"rose\", \"gold\", \"ash\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_RepeatedNamesMadeUnique_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".OrderBy", ".Distinct().OrderBy"));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome("Alchemy.StrongNames({ sage:6:herb, sage:5:herb, moss:1:herb, sage:7:metal })", "{ \"sage\", \"sage\", \"sage\" }", "{ \"sage\" }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_NamesOfAllTheItems_AreRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: StrongBody.Replace(".Where(item => item.Power >= 5)", ""));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames({ moss:4:herb, iron:1:metal })", "{ }", "{ \"iron\", \"moss\" }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalOfTheStrongItemsOnly_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Where(item => item.Power >= 5).Sum(item => item.Power);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "22"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalThatCountsItemsInsteadOfAddingPower_IsRejected()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return items.Count;")));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_TotalThatIgnoresTheItems_IsRejected()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return 25;")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ })", "0", "25"), result.Checks);
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ zinc:5:metal })", "5", "25"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_CountingOnlyTheStrongKinds_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.Where(item => item.Power >= 5).GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Count());");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 2, \"metal\": 1 }"), result.Checks);
+        Assert.Contains(new CheckOutcome("Alchemy.CountByKind({ moss:4:herb, iron:1:metal })", "{ \"herb\": 1, \"metal\": 1 }", "{ }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_CountingTheKindsOnce_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.Select(item => item.Kind).Distinct().ToDictionary(kind => kind, kind => 1);");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 1, \"metal\": 1 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_AddingThePowerPerKindInsteadOfCountingItems_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => group.Sum(item => item.Power));");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "{ \"herb\": 13, \"metal\": 12 }"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_DictionaryFilledInAnotherOrder_Passes()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(count: "return items.GroupBy(item => item.Kind).OrderByDescending(group => group.Key).ToDictionary(group => group.Key, group => group.Count());");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level22_SortingTheInputListInPlace_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "items.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name)); " + StrongBody);
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; Alchemy.StrongNames(items); items",
+                "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }",
+                "{ ash:8:herb, gold:9:metal, iron:3:metal, rose:5:herb }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_RemovingTheWeakItemsFromTheInput_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "items.RemoveAll(item => item.Power < 5); " + TotalBody);
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; Alchemy.TotalPower(items); Alchemy.CountByKind(items); items",
+                "{ rose:5:herb, iron:3:metal, ash:8:herb, gold:9:metal }",
+                "{ rose:5:herb, ash:8:herb, gold:9:metal }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_ReturningAListKeptBetweenCalls_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            strong: "return cached ??= " + StrongBody.Replace("return ", "").TrimEnd(';') + ";",
+            extra: "\n    private static List<string>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; var names = Alchemy.StrongNames(items); names.Add(\"x\"); Alchemy.StrongNames(items)",
+                AshGoldRose,
+                "{ \"ash\", \"gold\", \"rose\", \"x\" }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_ReturningADictionaryKeptBetweenCalls_IsRejected()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            count: "return cached ??= " + CountBody.Replace("return ", "").TrimEnd(';') + ";",
+            extra: "\n    private static Dictionary<string, int>? cached;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(
+            new CheckOutcome(
+                "var items = " + MixedList + "; var counts = Alchemy.CountByKind(items); counts[\"herb\"] = 9; Alchemy.CountByKind(items)",
+                HerbMetalTwoEach,
+                "{ \"herb\": 9, \"metal\": 2 }"),
+            result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_WhereWithoutToList_IsToldTheReturnType()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            strong: "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name);",
+            strongType: "IEnumerable<string>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames returns", "List<string>", "IEnumerable<string>"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "StrongNames must return List<string>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_WhereWithoutToListInAListMethod_IsExplainedAtCompileTime()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return items.Where(item => item.Power >= 5).Select(item => item.Name).OrderBy(name => name);");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("Cannot implicitly convert type", error.Message);
+        Assert.Contains("List<string>", error.Message);
+        Assert.NotNull(error.Explanation);
+    }
+
+    [Fact]
+    public async Task Level22_DictionaryWithTheWrongValueType_IsToldTheReturnType()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(
+            count: "return items.GroupBy(item => item.Kind).ToDictionary(group => group.Key, group => (long)group.Count());",
+            countType: "Dictionary<string, long>");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.CountByKind returns", "Dictionary<string, int>", "Dictionary<string, long>"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "CountByKind must return Dictionary<string, int>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_LambdaWithTheWrongNumberOfParameters_IsExplained()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Sum((item, other) => item.Power);");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("does not take 2 arguments", error.Message);
+        Assert.NotNull(error.Explanation);
+        Assert.Contains("2", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level22_StrongNamesWithAnotherParameter_IsToldWhatItMustTake()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strongParameters: "List<Ingredient> items, int minimum");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.StrongNames returns", "List<string>", "StrongNames must take a List<Ingredient>"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "StrongNames must take a List<Ingredient>"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_StrongNamesBesideAnOverloadOfAnotherShape_Passes()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(extra: "\n    public static List<string> StrongNames(string kind) { return new List<string>(); }\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level22_InstanceMethodInAClass_IsToldItMustBeStatic()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(header: "class Alchemy").Replace("public static int TotalPower", "public int TotalPower");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "TotalPower must be static"), result.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PrivateAndGenericMethods_AreToldWhatIsWrong()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy()
+            .Replace("public static int TotalPower", "static int TotalPower")
+            .Replace("CountByKind(", "CountByKind<T>(");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "TotalPower must be public"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "CountByKind must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodMissingAndAlchemyMissing_AreReported()
+    {
+        var level = Find("22-linq");
+
+        var missingMethod = Assert.IsType<ChecksFailed>(await Run(level, Alchemy().Replace("TotalPower", "Sum")));
+        var missingClass = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(header: "static class Potions")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower returns", "int", "no TotalPower"), missingMethod.Checks);
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "no Alchemy"), missingClass.Checks);
+        Assert.Contains(new CheckOutcome(TotalMixedCase, "25", "no Alchemy"), missingClass.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_GenericAlchemy_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(header: "static class Alchemy<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", "Alchemy must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PropertyNamedLikeAMethod_IsToldItMustBeAMethod()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy().Replace("public static int TotalPower(List<Ingredient> items) { " + TotalBody + " }", "public static int TotalPower => 0;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower returns", "int", "TotalPower must be a method"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Alchemy(total: "return items.First().Power;")));
+
+        Assert.Contains(new CheckOutcome("Alchemy.TotalPower({ })", "0", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_MethodsReturningNull_AreShownAsNull()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return null!;", count: "return null!;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongMixedCase, AshGoldRose, "null"), result.Checks);
+        Assert.Contains(new CheckOutcome(CountMixedCase, HerbMetalTwoEach, "null"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_PlayerDeclaringIngredient_IsToldTheLevelGivesIt()
+    {
+        var level = Find("22-linq");
+
+        var rejected = Assert.IsType<CodeRejected>(await Run(level, "class Ingredient { }\n\n" + level.Solution));
+
+        Assert.Equal(1, rejected.Line);
+        Assert.Equal("\"Ingredient\" is already given by the level: use it, don't declare it.", rejected.Reason.En);
+        Assert.Equal("\"Ingredient\" já é dado pelo nível: usa-o, não o declares.", rejected.Reason.Pt);
+    }
+
+    [Fact]
+    public async Task Level22_IngredientNestedInAlchemy_IsToldTheLevelGivesIt()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(extra: "\n    class Ingredient { }\n");
+
+        var rejected = Assert.IsType<CodeRejected>(await Run(level, code));
+
+        Assert.Contains("already given by the level", rejected.Reason.En);
+    }
+
+    [Theory]
+    [InlineData("enum Alchemy { A }", "enum")]
+    [InlineData("delegate int Alchemy(int x);", "delegate")]
+    [InlineData("struct Alchemy { }", "struct")]
+    public async Task Level22_AlchemyOfAnotherKind_IsShownWithItsKind(string header, string kind)
+    {
+        var level = Find("22-linq");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, header));
+
+        Assert.Contains(new CheckOutcome("typeof(Alchemy)", "static class", kind), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level22_LambdaThatCallsItsOwnMethod_EndsInInfiniteRecursion()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(total: "return items.Sum(item => TotalPower(items));");
+
+        Assert.IsType<RuntimeError>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level22_LambdaLoopingForever_TimesOut()
+    {
+        var level = Find("22-linq");
+        var code = Alchemy(strong: "return items.Where(item => { while (true) { } }).Select(item => item.Name).ToList();");
+
+        Assert.IsType<TimedOut>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    private const string RecordPotion = "record Potion(string Name, int Power);";
+
+    private const string StrongArm = "        Potion { Power: >= 10 } potion => \"strong \" + potion.Name,\n";
+
+    private const string WeakArm = "        Potion potion => \"weak \" + potion.Name,\n";
+
+    private const string NumberArm = "        int number => \"number \" + number,\n";
+
+    private const string NothingArm = "        null => \"nothing\",\n";
+
+    private const string UnknownArm = "        _ => \"unknown\",\n";
+
+    private const string AllArms = StrongArm + WeakArm + NumberArm + NothingArm + UnknownArm;
+
+    private static string Oracle(string arms = AllArms, string signature = "public static string Describe(object? thing)", string header = "static class Oracle") =>
+        header + "\n{\n    " + signature + " => thing switch\n    {\n" + arms + "    };\n}";
+
+    private static string Recipes(string potion = RecordPotion, string oracle = "") =>
+        potion + "\n\n" + (oracle.Length == 0 ? Oracle() : oracle);
+
+    private const string ClassPotion = """
+        class Potion
+        {
+            public Potion(string name, int power)
+            {
+                Name = name;
+                Power = power;
+            }
+
+            public string Name { get; }
+
+            public int Power { get; }
+        }
+        """;
+
+    private const string StructPotion = """
+        struct Potion
+        {
+            public Potion(string name, int power)
+            {
+                Name = name;
+                Power = power;
+            }
+
+            public string Name { get; }
+
+            public int Power { get; }
+        }
+        """;
+
+    private const string IfElseSolution = """
+        record Potion(string Name, int Power);
+
+        static class Oracle
+        {
+            public static string Describe(object? thing)
+            {
+                if (thing is Potion potion)
+                {
+                    if (potion.Power >= 10)
+                    {
+                        return "strong " + potion.Name;
+                    }
+
+                    return "weak " + potion.Name;
+                }
+
+                if (thing is int number)
+                {
+                    return "number " + number;
+                }
+
+                if (thing is null)
+                {
+                    return "nothing";
+                }
+
+                return "unknown";
+            }
+        }
+        """;
+
+    private const string FixedOracle = "static class Oracle\n{\n    public static string Describe(object? thing) => \"unknown\";\n}";
+
+    private const string TwoFireCase = "new Potion(\"Fire\", 3) == new Potion(\"Fire\", 3)";
+
+    private const string StrongFireCase = "Oracle.Describe(new Potion(\"Fire\", 10))";
+
+    private const string WeakFireCase = "Oracle.Describe(new Potion(\"Fire\", 9))";
+
+    private const string NullCase = "Oracle.Describe(null)";
+
+    private const string WithCase = "var p = new Potion(\"Fire\", 3); var q = p with { Power = 12 }; ";
+
+    [Fact]
+    public async Task Level23_Solution_RunsTheTwentyNineChecksAtTheStarLimit()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(29, result.Checks.Count);
+        Assert.Equal(
+            ["record", "static class", "string (object)"],
+            result.Checks.Take(3).Select(check => check.Expected));
+        Assert.Equal(1, level.MaxStatementsForThreeStars);
+        Assert.Equal(1, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level23_IfElseSolution_PassesButNeedsMoreStatementsThanTheStarLimit()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<Passed>(await Run(level, IfElseSolution));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars, $"{result.StatementCount} statements");
+    }
+
+    [Fact]
+    public async Task Level23_Starter_FailsBecausePotionIsAClassAndDescribeKnowsNothing()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "class"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "false"), result.Checks);
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "no with: Potion is not a record"), result.Checks);
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "\"unknown\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_PotionAsAClass_IsToldItIsNotARecordAndEqualityFails()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: ClassPotion)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "class"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "false"), result.Checks);
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "no with: Potion is not a record"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"strong Fire\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_PotionAsAClassWithItsOwnEquals_StillFailsTheShape()
+    {
+        var level = Find("23-records");
+        var potion = ClassPotion.Replace("public int Power { get; }", "public int Power { get; }\n\n    public override bool Equals(object? other) => other is Potion p && p.Name == Name && p.Power == Power;\n\n    public override int GetHashCode() => Power;");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_PotionAsAStruct_IsToldItIsAStructAndCannotUseWith()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: StructPotion)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "struct"), result.Checks);
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "no with: use a record class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_PotionAsARecordStruct_IsToldToUseARecordClass()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: "record struct Potion(string Name, int Power);")));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "record struct"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "true"), result.Checks);
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "no with: use a record class"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWithAFixedAnswer_IsRejected()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: "static class Oracle\n{\n    public static string Describe(object? thing) => \"unknown\";\n}");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"unknown\""), result.Checks);
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "\"unknown\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_StrongMeaningMoreThanTen_IsRejectedAtTheBoundary()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(">= 10", "> 10")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"weak Fire\""), result.Checks);
+        Assert.Contains(new CheckOutcome("Oracle.Describe(new Potion(\"Ice\", 11))", "\"strong Ice\"", "\"strong Ice\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_StrongMeaningNineOrMore_IsRejectedAtTheBoundary()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(">= 10", ">= 9")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(WeakFireCase, "\"weak Fire\"", "\"strong Fire\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWithoutTheNullArm_IsToldNullGivesUnknown()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(NothingArm, "")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "\"unknown\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWithoutTheFinalArm_ThrowsForWhatNoArmCatches()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(UnknownArm, "")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Oracle.Describe(\"Fire\")", "\"unknown\"", "throws SwitchExpressionException"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"strong Fire\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWithoutTheNumberArm_IsRejected()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(NumberArm, "")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Oracle.Describe(7)", "\"number 7\"", "\"unknown\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeShowingThePowerInsteadOfTheName_IsRejected()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace("\"strong \" + potion.Name", "\"strong \" + potion.Power")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"strong 10\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_StrongPotionsAnsweredWithoutThePropertyPattern_AreCaughtByTheWeakArm()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace("Potion { Power: >= 10 } potion", "Potion { Power: > 100 } potion")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "\"weak Fire\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_WeakArmBeforeTheStrongOne_IsAnExplainedCompilationError()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(WeakArm + StrongArm + NumberArm + NothingArm + UnknownArm));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("unreachable", error.Message);
+        Assert.Contains("more specific pattern first", error.Explanation!.En);
+        Assert.Contains("mais específico primeiro", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level23_ChangingAPropertyAfterCreation_IsToldToUseWith()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle().Replace("\n}", "\n\n    public static void Boost(Potion potion)\n    {\n        potion.Power = 12;\n    }\n}"));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("use with to make a changed copy", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level23_RecordWithASetAccessor_IsRejectedAsImmutable()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<CodeRejected>(await Run(level, Recipes(potion: "record Potion(string Name, int Power)\n{\n    public int Bonus { get; set; }\n}")));
+
+        Assert.NotNull(result.Line);
+        Assert.Contains("set", result.Reason.En);
+    }
+
+    [Fact]
+    public async Task Level23_RecordWithAMutableField_IsRejectedAsImmutable()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<CodeRejected>(await Run(level, Recipes(potion: "record Potion(string Name, int Power)\n{\n    public int Bonus;\n}")));
+
+        Assert.NotNull(result.Line);
+    }
+
+    [Fact]
+    public async Task Level23_RecordWithOtherNamesForItsProperties_IsToldWhatIsMissing()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: "record Potion(string Title, int Power);", oracle: FixedOracle)));
+
+        Assert.Contains(new CheckOutcome("new Potion(\"Fire\", 3).Name", "\"Fire\"", "no Name"), result.Checks);
+        Assert.Contains(new CheckOutcome("new Potion(\"Fire\", 3).Power", "3", "3"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_RecordWithTheParametersTheOtherWayRound_IsToldTheConstructor()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: "record Potion(int Power, string Name);", oracle: FixedOracle)));
+
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "Potion needs a constructor (string, int)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_GenericPotion_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: "record Potion<T>(string Name, int Power);", oracle: FixedOracle)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "Potion must not be generic"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_AbstractPotion_IsReportedWithoutFailingTheValidation()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: "abstract record Potion(string Name, int Power);")));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", "abstract record"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "Potion must not be abstract"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_PotionWithAFailingInitializer_IsReportedAsThrows()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion(string Name, int Power)\n{\n    public int Bonus { get; } = Fail();\n\n    private static int Fail() => throw new InvalidOperationException();\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_OracleThatIsMissing_IsToldSo()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, RecordPotion));
+
+        Assert.Contains(new CheckOutcome("typeof(Oracle)", "static class", "no Oracle"), result.Checks);
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "no Oracle"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_GenericOracle_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(oracle: Oracle(header: "static class Oracle<T>"))));
+
+        Assert.Contains(new CheckOutcome("typeof(Oracle)", "static class", "Oracle must not be generic"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("public static string Describe(Potion thing)", "Describe must take an object")]
+    [InlineData("static string Describe(object? thing)", "Describe must be public")]
+    [InlineData("public string Describe(object? thing)", "Describe must be static")]
+    [InlineData("public static string Describe<T>(T thing)", "Describe must not be generic")]
+    public async Task Level23_DescribeWithTheWrongShape_IsToldWhatToChange(string signature, string expected)
+    {
+        var level = Find("23-records");
+        var oracle = FixedOracle.Replace("public static string Describe(object? thing)", signature).Replace("static class Oracle", signature.Contains("public string") ? "class Oracle" : "static class Oracle");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(oracle: oracle)));
+
+        Assert.Contains(new CheckOutcome("Oracle.Describe signature", "string (object)", expected), result.Checks);
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", expected), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeReturningAnotherType_IsToldTheSignature()
+    {
+        var level = Find("23-records");
+        var oracle = "static class Oracle\n{\n    public static int Describe(object? thing) => 0;\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(oracle: oracle)));
+
+        Assert.Contains(new CheckOutcome("Oracle.Describe signature", "string (object)", "int (object)"), result.Checks);
+        Assert.Contains(new CheckOutcome(NullCase, "\"nothing\"", "Describe must return string"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeReturningATypeNestedInAGenericClass_IsToldItsTypeWithoutFailing()
+    {
+        var level = Find("23-records");
+        var oracle = "class Outer<T>\n{\n    public class Item { }\n}\n\nstatic class Oracle\n{\n    public static Outer<int>.Item Describe(object? thing) => new Outer<int>.Item();\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(oracle: oracle)));
+
+        Assert.Contains(new CheckOutcome("Oracle.Describe signature", "string (object)", "Item (object)"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWithAnOverloadForPotion_Passes()
+    {
+        var level = Find("23-records");
+        var oracle = Oracle().Replace("\n}", "\n\n    public static string Describe(Potion potion) => \"overload\";\n}");
+
+        Assert.IsType<Passed>(await Run(level, Recipes(oracle: oracle)));
+    }
+
+    [Fact]
+    public async Task Level23_PotionWithAnExplicitInitProperty_StillPasses()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion\n{\n    public Potion(string name, int power)\n    {\n        Name = name;\n        Power = power;\n    }\n\n    public string Name { get; init; }\n\n    public int Power { get; init; }\n}";
+
+        Assert.IsType<Passed>(await Run(level, Recipes(potion: potion)));
+    }
+
+    [Fact]
+    public async Task Level23_DescribeThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace("\"strong \" + potion.Name", "throw new InvalidOperationException()")));
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrongFireCase, "\"strong Fire\"", "throws InvalidOperationException"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeThatCallsItself_EndsInInfiniteRecursionAndTheServerSurvives()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace("\"unknown\"", "Describe(thing)")));
+
+        var result = Assert.IsType<RuntimeError>(await Run(level, code));
+
+        Assert.Contains("itself", result.Explanation.En);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level23_RecordWhoseEqualsCallsItself_EndsInInfiniteRecursion()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion(string Name, int Power)\n{\n    public virtual bool Equals(Potion? other) => Equals(other);\n\n    public override int GetHashCode() => 1;\n}";
+
+        Assert.IsType<RuntimeError>(await Run(level, Recipes(potion: potion)));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level23_RecordWhoseToStringAndPropertiesPointAtItself_DoesNotCrashTheValidation()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion(string Name, int Power)\n{\n    public Potion Twin => this;\n\n    public override string ToString() => ToString();\n}";
+
+        var result = await Run(level, Recipes(potion: potion));
+
+        Assert.True(result is Passed or RuntimeError, result.GetType().Name);
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level23_DescribeLoopingForever_TimesOut()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: "static class Oracle\n{\n    public static string Describe(object? thing)\n    {\n        while (true) { }\n    }\n}");
+
+        Assert.IsType<TimedOut>(await Run(level, code));
+        Assert.IsType<Passed>(await Run(level, level.Solution));
+    }
+
+    [Fact]
+    public async Task Level23_PlayerDeclaringTheSameRecordTwice_IsACompilationError()
+    {
+        var level = Find("23-records");
+
+        Assert.IsType<CompilationFailed>(await Run(level, level.Solution + "\n\n" + RecordPotion));
+    }
+
+    [Fact]
+    public async Task Level23_UsingWithOnAClassPotion_IsToldToWriteARecord()
+    {
+        var level = Find("23-records");
+        var oracle = Oracle().Replace("\n}", "\n\n    public static Potion Boost(Potion potion) => potion with { Power = 12 };\n}");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, Recipes(potion: ClassPotion, oracle: oracle)));
+
+        var error = Assert.Single(result.Errors, error => error.Message.Contains("not a valid record type"));
+        Assert.NotNull(error.Line);
+        Assert.Equal("with only works on a record (or a struct): write record Potion(...).", error.Explanation!.En);
+        Assert.Equal("O with só funciona num record (ou numa struct): escreve record Potion(...).", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level23_VariableInsideAnOrPattern_IsExplained()
+    {
+        var level = Find("23-records");
+        var code = Recipes(oracle: Oracle(AllArms.Replace(NumberArm, "        int number or long => \"number\",\n")));
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Contains("inside a pattern with or/not", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level23_DescribeWrittenAsATernaryChain_PassesJustLikeTheSwitch()
+    {
+        var level = Find("23-records");
+        var oracle = "static class Oracle\n{\n    public static string Describe(object? thing) =>\n        thing is Potion potion ? (potion.Power >= 10 ? \"strong \" + potion.Name : \"weak \" + potion.Name)\n        : thing is int number ? \"number \" + number\n        : thing is null ? \"nothing\"\n        : \"unknown\";\n}";
+
+        var result = Assert.IsType<Passed>(await Run(level, Recipes(oracle: oracle)));
+
+        Assert.Equal(1, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level23_PowerWithoutInit_IsToldWithCannotChangeIt()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion\n{\n    public Potion(string name, int power)\n    {\n        Name = name;\n        Power = power;\n    }\n\n    public string Name { get; init; }\n\n    public int Power { get; }\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(new CheckOutcome(WithCase + "q.Power", "12", "Power must be init (with can't change it)"), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "true"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level23_GetHashCodeThatThrows_IsReportedAsThrows()
+    {
+        var level = Find("23-records");
+        var potion = "record Potion(string Name, int Power)\n{\n    public override int GetHashCode() => throw new InvalidOperationException();\n}";
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion)));
+
+        Assert.Contains(
+            new CheckOutcome("new Potion(\"Fire\", 3).GetHashCode() == new Potion(\"Fire\", 3).GetHashCode()", "true", "throws InvalidOperationException"),
+            result.Checks);
+    }
+
+    [Theory]
+    [InlineData("interface Potion { }", "interface")]
+    [InlineData("static class Potion { }", "static class")]
+    [InlineData("delegate void Potion();", "delegate")]
+    [InlineData("enum Potion { Fire }", "enum")]
+    public async Task Level23_PotionThatCannotBeCreated_IsToldItMustBeARecord(string potion, string kind)
+    {
+        var level = Find("23-records");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Recipes(potion: potion, oracle: FixedOracle)));
+
+        Assert.Contains(new CheckOutcome("typeof(Potion)", "record", kind), result.Checks);
+        Assert.Contains(new CheckOutcome(TwoFireCase, "true", "Potion must be a record"), result.Checks);
+    }
+
+    private const string StrengthMethod = "    public static int Strength(int? power) => power ?? 0;\n";
+
+    private const string NameLengthMethod = "    public static int NameLength(string? name) => name?.Length ?? 0;\n";
+
+    private const string OwnerMethod = "    public static string Owner(string? owner) => string.IsNullOrEmpty(owner) ? \"nobody\" : owner;\n";
+
+    private static string Vials(string strength = StrengthMethod, string nameLength = NameLengthMethod, string owner = OwnerMethod, string header = "static class Vials") =>
+        header + "\n{\n" + strength + "\n" + nameLength + "\n" + owner + "}";
+
+    private const string StrengthNullCase = "Vials.Strength(null)";
+
+    private const string NameLengthNullCase = "Vials.NameLength(null)";
+
+    private const string OwnerNullCase = "Vials.Owner(null)";
+
+    private const string OwnerEmptyCase = "Vials.Owner(\"\")";
+
+    [Fact]
+    public async Task Level24_Solution_RunsTheTwentyTwoChecksAtTheStarLimit()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<Passed>(await Run(level, level.Solution));
+
+        Assert.Equal(22, result.Checks.Count);
+        Assert.Equal(
+            ["static class", "int (int?)", "int (string?)", "string (string?)"],
+            result.Checks.Take(4).Select(check => check.Expected));
+        Assert.Equal(3, level.MaxStatementsForThreeStars);
+        Assert.Equal(3, result.StatementCount);
+    }
+
+    [Fact]
+    public async Task Level24_IfElseSolution_PassesButNeedsMoreStatementsThanTheStarLimit()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(
+            strength: "    public static int Strength(int? power)\n    {\n        if (power == null)\n        {\n            return 0;\n        }\n\n        return power.Value;\n    }\n",
+            nameLength: "    public static int NameLength(string? name)\n    {\n        if (name == null)\n        {\n            return 0;\n        }\n\n        return name.Length;\n    }\n",
+            owner: "    public static string Owner(string? owner)\n    {\n        if (owner == null || owner == \"\")\n        {\n            return \"nobody\";\n        }\n\n        return owner;\n    }\n");
+
+        var result = Assert.IsType<Passed>(await Run(level, code));
+
+        Assert.True(result.StatementCount > level.MaxStatementsForThreeStars, $"{result.StatementCount} statements");
+    }
+
+    [Fact]
+    public async Task Level24_HasValueSolution_Passes()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power.HasValue ? power.Value : 0;\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level24_Starter_FailsBecauseNothingExpectsANull()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, level.StarterCode));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must take an int?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength signature", "int (string?)", "int (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "NameLength must take a string?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner signature", "string (string?)", "string (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "Owner must take a string?"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthWithAPlainInt_IsToldItMustTakeAnIntWithAQuestionMark()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int power) => power;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int (int)"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "Strength must take an int?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthReturningANullableInt_IsToldItMustReturnInt()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int? Strength(int? power) => power;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength signature", "int (int?)", "int? (int?)"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must return int"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthTakingValueOfNull_ThrowsInvalidOperationException()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power.Value;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "throws InvalidOperationException"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "5"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthThatIgnoresNegativeNumbers_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => power > 0 ? power.Value : 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength(-3)", "-3", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_StrengthWithAFixedAnswer_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Strength(5)", "5", "0"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Strength(120)", "120", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthThatDoesNotExpectNull_ThrowsNullReferenceException()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string? name) => name.Length;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "throws NullReferenceException"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "4"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthWithAFixedAnswer_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string? name) => name == null ? 0 : 4;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Ice\")", "3", "4"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "0"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatReturnsItsArgument_IsToldNullAndEmptyAreNotNobody()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner!;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "null"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"Mira\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatOnlyKnowsNull_IsToldTheEmptyTextIsNobodyToo()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner ?? \"nobody\";\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"\""), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "\"nobody\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatAnswersTheEmptyTextDifferently_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => owner == null ? \"nobody\" : owner == \"\" ? \"empty\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(OwnerEmptyCase, "\"nobody\"", "\"empty\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatTreatsSpacesAsNobody_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => string.IsNullOrWhiteSpace(owner) ? \"nobody\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner(\" \")", "\" \"", "\"nobody\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerThatAlwaysSaysNobody_IsRejected()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string? owner) => \"nobody\";\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"nobody\""), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("static int Strength(int? power) => power ?? 0;", "Strength must be public")]
+    [InlineData("private static int Strength(int? power) => power ?? 0;", "Strength must be public")]
+    [InlineData("public static int Strength<T>(int? power) => power ?? 0;", "Strength must not be generic")]
+    [InlineData("public static int Strength(int? power, int bonus) => power ?? 0;", "Strength must take an int?")]
+    [InlineData("public static int Strength(ref int? power) => 0;", "Strength must take an int?")]
+    [InlineData("public static int Strength => 3;", "Strength must be a method")]
+    public async Task Level24_StrengthWithAnotherShape_IsExplainedAndNeverBreaksTheValidation(string strength, string problem)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    " + strength + "\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", problem), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_AnExtraOverloadOfStrength_IsIgnoredWhenTheRightOneExists()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: StrengthMethod + "\n    public static int Strength(int power) => power;\n");
+
+        Assert.IsType<Passed>(await Run(level, code));
+    }
+
+    [Fact]
+    public async Task Level24_NoVialsClassAtAll_IsToldWhatIsMissing()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, "static class Shelf { }"));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", "no Vials"), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "no Vials"), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_GenericVials_IsToldItMustNotBeGeneric()
+    {
+        var level = Find("24-nullable");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, Vials(header: "static class Vials<T>")));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", "Vials must not be generic"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("class Vials", "class")]
+    [InlineData("struct Vials", "struct")]
+    public async Task Level24_VialsThatIsNotStatic_IsToldItsKindAndTheMethodsAreInstanceOnes(string header, string kind)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(header: header).Replace("public static", "public");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("typeof(Vials)", "static class", kind), result.Checks);
+        Assert.Contains(new CheckOutcome(StrengthNullCase, "0", "Strength must be static"), result.Checks);
+    }
+
+    [Theory]
+    [InlineData("static int Strength(int? power) { return power; }")]
+    [InlineData("static int Strength(int? power) { int strength = power; return strength; }")]
+    [InlineData("static int Strength(int? power) { return power == null ? 0 : power; }")]
+    public async Task Level24_NullableIntUsedAsAnInt_IsToldToUseTheDoubleQuestionMarkOrValue(string method)
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public " + method + "\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"power\" can be null (int?): use power ?? 0 or power.Value.", error.Explanation!.En);
+        Assert.Equal("\"power\" pode ser null (int?): usa power ?? 0 ou power.Value.", error.Explanation.Pt);
+    }
+
+    [Fact]
+    public async Task Level24_NullableIntPassedWhereAnIntIsNeeded_IsToldToUseTheDoubleQuestionMarkOrValue()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(strength: "    public static int Strength(int? power) => Doubled(power);\n\n    private static int Doubled(int amount) => amount * 2;\n");
+
+        var result = Assert.IsType<CompilationFailed>(await Run(level, code));
+
+        var error = Assert.Single(result.Errors);
+        Assert.NotNull(error.Line);
+        Assert.Equal("\"power\" can be null (int?): use power ?? 0 or power.Value.", error.Explanation!.En);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthWithoutTheQuestionMark_IsToldItMustTakeAStringWithOne()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    public static int NameLength(string name) => name?.Length ?? 0;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength signature", "int (string?)", "int (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "NameLength must take a string?"), result.Checks);
+        Assert.Contains(new CheckOutcome("Vials.Owner(\"Mira\")", "\"Mira\"", "\"Mira\""), result.Checks);
+    }
+
+    [Fact]
+    public async Task Level24_OwnerWithoutTheQuestionMark_IsToldItMustTakeAStringWithOne()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(owner: "    public static string Owner(string owner) => string.IsNullOrEmpty(owner) ? \"nobody\" : owner;\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.Owner signature", "string (string?)", "string (string)"), result.Checks);
+        Assert.Contains(new CheckOutcome(OwnerNullCase, "\"nobody\"", "Owner must take a string?"), result.Checks);
+        Assert.DoesNotContain(result.Checks, check => check.Case.StartsWith("Vials.NameLength") && !check.Passed);
+    }
+
+    [Fact]
+    public async Task Level24_NameLengthThatAnswersByCallOrder_IsRejectedByTheRepeatedInput()
+    {
+        var level = Find("24-nullable");
+        var code = Vials(nameLength: "    static int count;\n\n    public static int NameLength(string? name) => new[] { 0, 0, 4, 3, 9 }[count++];\n");
+
+        var result = Assert.IsType<ChecksFailed>(await Run(level, code));
+
+        Assert.Contains(new CheckOutcome("Vials.NameLength(\"Fire\")", "4", "throws IndexOutOfRangeException"), result.Checks);
+        Assert.Contains(new CheckOutcome(NameLengthNullCase, "0", "0"), result.Checks);
     }
 }

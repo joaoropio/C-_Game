@@ -117,12 +117,21 @@ public class ContentTests
     }
 
     [Theory]
-    [InlineData(Language.Pt, "Mundo 3 · Terceiro andar", "O Bestiário Encantado", "Mundo 4 · Genéricos, lambdas e LINQ — em breve")]
-    [InlineData(Language.En, "World 3 · Third floor", "The Enchanted Bestiary", "World 4 · Generics, lambdas and LINQ — coming soon")]
-    public void ThirdFloorTexts_AreThePlannedOnes(Language language, string floor, string world, string teaser)
+    [InlineData(Language.Pt, "Mundo 3 · Terceiro andar", "O Bestiário Encantado")]
+    [InlineData(Language.En, "World 3 · Third floor", "The Enchanted Bestiary")]
+    public void ThirdFloorTexts_AreThePlannedOnes(Language language, string floor, string world)
     {
         Assert.Equal(floor, Ui.Get("map.floor.3", language));
         Assert.Equal(world, Ui.Get("map.world.3", language));
+    }
+
+    [Theory]
+    [InlineData(Language.Pt, "Mundo 4 · Quarto andar", "A Torre do Alquimista", "Mundo 5 · Async, ficheiros e padrões de design — em breve")]
+    [InlineData(Language.En, "World 4 · Fourth floor", "The Alchemist's Tower", "World 5 · Async, files and design patterns — coming soon")]
+    public void FourthFloorTexts_AreThePlannedOnes(Language language, string floor, string world, string teaser)
+    {
+        Assert.Equal(floor, Ui.Get("map.floor.4", language));
+        Assert.Equal(world, Ui.Get("map.world.4", language));
         Assert.Equal(teaser, Ui.Get("map.nextWorldSoon", language));
     }
 
@@ -189,9 +198,9 @@ public class ContentTests
         var page = Find(id);
         var request = page.World switch
         {
-            >= 3 => new RunRequest(FileScopeTemplate, page.Example, EmptyValidation),
-            2 => new RunRequest(ClassScopeTemplate, page.Example, NestedEmptyValidation),
-            _ => new RunRequest(NeutralTemplate, page.Example, EmptyValidation),
+            >= 3 => new RunRequest(FileScopeTemplate, page.Example, EmptyValidation, page.World),
+            2 => new RunRequest(ClassScopeTemplate, page.Example, NestedEmptyValidation, page.World),
+            _ => new RunRequest(NeutralTemplate, page.Example, EmptyValidation, page.World),
         };
 
         var result = await new RoslynCodeRunner().RunAsync(request, Language.En, CancellationToken.None);

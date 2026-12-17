@@ -108,6 +108,7 @@ public sealed class RunResultViewTests : BunitContext
         { new ChecksFailed([new CheckOutcome("a", "1", "2")]), "icon-balance" },
         { new CompilationFailed([new CompilationError(1, 1, "CS1002", null)]), "icon-rune" },
         { new TimedOut(), "icon-hourglass" },
+        { new ServerBusy(), "icon-hourglass" },
         { new RuntimeError(new LocalizedText("Falhou.", "Failed."), "boom", 1), "icon-spiral" },
         { new CodeRejected(new LocalizedText("Proibido.", "Forbidden."), 1), "icon-seal" },
     };
@@ -130,6 +131,28 @@ public sealed class RunResultViewTests : BunitContext
         var cut = RenderResult(new TimedOut());
 
         Assert.Contains("O feitiço demora demasiado", cut.Markup);
+    }
+
+    [Fact]
+    public void ServerBusy_ShowsANeutralNoticeWithoutBlamingTheCode()
+    {
+        var cut = RenderResult(new ServerBusy());
+
+        Assert.Contains("O servidor está ocupado: tenta outra vez daqui a pouco.", cut.Find(".result p").TextContent);
+        Assert.Contains("busy", cut.Find(".result").ClassList);
+        Assert.DoesNotContain("falhou", cut.Markup);
+        Assert.Empty(cut.FindAll(".original"));
+    }
+
+    [Fact]
+    public async Task ServerBusy_InEnglish_ShowsTheNotice()
+    {
+        await Services.GetRequiredService<UiText>().SetLanguageAsync(Language.En);
+
+        var cut = RenderResult(new ServerBusy());
+
+        Assert.Equal("The server is busy: try again in a moment.", cut.Find(".result p").TextContent);
+        Assert.Empty(cut.FindAll(".original"));
     }
 
     [Fact]

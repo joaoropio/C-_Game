@@ -1,0 +1,29 @@
+{
+  "id": "records-patterns",
+  "world": 4,
+  "title": { "pt": "Records e pattern matching", "en": "Records and pattern matching" },
+  "whatItIs": {
+    "pt": "Um record é um tipo feito para guardar dados: record Moeda(string Metal, int Valor); cria as propriedades Metal e Valor (só de leitura, com init), o construtor new Moeda(\"ouro\", 5), a igualdade por valor (== e Equals comparam o conteúdo, não a referência) e um ToString legível. Um record não se muda depois de criado: com with fazes uma cópia com uma propriedade diferente e o original fica como estava. O pattern matching deixa o switch (ou o is) perguntar pela forma de um valor: de que tipo é (int n, Moeda m), o que tem lá dentro (Moeda { Valor: >= 100 }), se é null, ou _ para tudo o resto. Num switch os braços são testados de cima para baixo e ganha o primeiro que servir, por isso o padrão mais específico vai antes do mais geral. Mais sobre padrões: https://learn.microsoft.com/dotnet/csharp/fundamentals/patterns/pattern-matching",
+    "en": "A record is a type made to hold data: record Coin(string Metal, int Value); creates the properties Metal and Value (read-only, with init), the constructor new Coin(\"gold\", 5), value equality (== and Equals compare the content, not the reference) and a readable ToString. A record does not change after it is created: with makes a copy with one property different and the original stays as it was. Pattern matching lets a switch (or is) ask about the shape of a value: what type it is (int n, Coin c), what is inside it (Coin { Value: >= 100 }), whether it is null, or _ for everything else. In a switch the arms are tried from top to bottom and the first one that fits wins, so the more specific pattern goes before the more general one. More about patterns: https://learn.microsoft.com/dotnet/csharp/fundamentals/patterns/pattern-matching"
+  },
+  "syntax": {
+    "pt": "record Moeda(string Metal, int Valor);\n\n// var a = new Moeda(\"ouro\", 5);\n// var b = new Moeda(\"ouro\", 5);\n// a == b                          // true: igualdade por valor\n// var c = a with { Valor = 9 };    // cópia; a não muda\n\nstring texto = coisa switch\n{\n    Moeda { Valor: >= 100 } m => \"grande \" + m.Metal,   // propriedade\n    Moeda m => \"pequena \" + m.Metal,                      // tipo\n    int n => \"número \" + n,\n    null => \"nada\",\n    _ => \"outra coisa\",                                   // tudo o resto\n};",
+    "en": "record Coin(string Metal, int Value);\n\n// var a = new Coin(\"gold\", 5);\n// var b = new Coin(\"gold\", 5);\n// a == b                          // true: value equality\n// var c = a with { Value = 9 };    // a copy; a does not change\n\nstring text = thing switch\n{\n    Coin { Value: >= 100 } c => \"big \" + c.Metal,   // property\n    Coin c => \"small \" + c.Metal,                    // type\n    int n => \"number \" + n,\n    null => \"nothing\",\n    _ => \"something else\",                           // everything else\n};"
+  },
+  "example": "record Coin(string Metal, int Value);\n\nstatic class Purse\n{\n    public static string Label(object? item) => item switch\n    {\n        Coin { Value: >= 100 } coin => \"big \" + coin.Metal,\n        Coin coin => \"small \" + coin.Metal,\n        string text => \"text \" + text,\n        null => \"empty\",\n        _ => \"other\",\n    };\n\n    public static Coin Doubled(Coin coin) => coin with { Value = coin.Value * 2 };\n\n    public static bool SameCoin(Coin first, Coin second) => first == second;\n}",
+  "commonMistakes": [
+    {
+      "pt": "Usar class em vez de record e estranhar que new Moeda(\"ouro\", 5) == new Moeda(\"ouro\", 5) dê false: uma class compara a referência (são dois objetos), um record compara o conteúdo.",
+      "en": "Using class instead of record and being surprised that new Coin(\"gold\", 5) == new Coin(\"gold\", 5) gives false: a class compares the reference (they are two objects), a record compares the content."
+    },
+    {
+      "pt": "Tentar mudar uma propriedade de um record depois de criado (moeda.Valor = 9;): é só de leitura (init). Cria uma cópia com moeda with { Valor = 9 } e guarda-a numa variável.",
+      "en": "Trying to change a property of a record after it is created (coin.Value = 9;): it is read-only (init). Make a copy with coin with { Value = 9 } and keep it in a variable."
+    },
+    {
+      "pt": "Pôr o padrão geral antes do específico: se Moeda m vier antes de Moeda { Valor: >= 100 } m, o segundo nunca é alcançado e o compilador queixa-se. E sem o braço _ (ou null), um valor que nenhum braço apanha lança SwitchExpressionException.",
+      "en": "Putting the general pattern before the specific one: if Coin c comes before Coin { Value: >= 100 } c, the second one is never reached and the compiler complains. And without a _ arm (or null), a value that no arm catches throws SwitchExpressionException."
+    }
+  ],
+  "learnUrl": "https://learn.microsoft.com/dotnet/csharp/fundamentals/types/records"
+}

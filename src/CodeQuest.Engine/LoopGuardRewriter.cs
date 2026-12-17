@@ -274,39 +274,157 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
     public override SyntaxNode? VisitStructDeclaration(StructDeclarationSyntax node) =>
         WithGuardFields(node, (StructDeclarationSyntax)base.VisitStructDeclaration(node)!);
 
+    // A record is a class or a struct with generated members, but its own field initializers and primary constructor
+    // run like any other, so `record R { readonly R next = new R(); }` needs the same guard fields.
+    public override SyntaxNode? VisitRecordDeclaration(RecordDeclarationSyntax node) =>
+        WithGuardFields(node, (RecordDeclarationSyntax)base.VisitRecordDeclaration(node)!);
+
     public override SyntaxNode? VisitInterfaceDeclaration(InterfaceDeclarationSyntax node) =>
         WithGuardFields(node, (InterfaceDeclarationSyntax)base.VisitInterfaceDeclaration(node)!);
 
     private T WithGuardFields<T>(T original, T visited)
         where T : TypeDeclarationSyntax
     {
-        if (!guardedSpan.Contains(original.SpanStart) || visited.OpenBraceToken.IsMissing)
+        if (!guardedSpan.Contains(original.SpanStart))
         {
             return visited;
         }
 
-        var fields = new List<MemberDeclarationSyntax>();
-        if (original.Members.Any(HasStaticInitializer))
+        // A bodiless record (`record R(int X);`) has no field initializer that could run, but it still gets the equality members.
+        var hasBody = !visited.OpenBraceToken.IsMissing && !visited.OpenBraceToken.IsKind(SyntaxKind.None);
+        var injected = new List<MemberDeclarationSyntax>();
+        if (hasBody && original.Members.Any(HasStaticInitializer))
         {
-            fields.Add(GuardField("private static readonly", "__sguard"));
+            injected.Add(GuardField("private static readonly", "__sguard"));
         }
 
-        if (HasInstanceConstructor(original))
+        if (hasBody && HasInstanceConstructor(original))
         {
-            fields.Add(GuardField("private readonly", "__guard"));
+            injected.Add(GuardField("private readonly", "__guard"));
         }
 
-        if (fields.Count == 0)
+        injected.AddRange(GuardedEqualityMembers(original));
+        if (injected.Count == 0)
         {
             return visited;
+        }
+
+        injected = injected.Select(member => member.WithTrailingTrivia(SyntaxFactory.Space)).ToList();
+        injected[0] = injected[0].WithLeadingTrivia(SyntaxFactory.Space);
+        if (!hasBody)
+        {
+            var record = (RecordDeclarationSyntax)(TypeDeclarationSyntax)visited;
+            return (T)(TypeDeclarationSyntax)record
+                .WithSemicolonToken(NoToken)
+                .WithOpenBraceToken(SyntaxFactory.Token(SyntaxKind.OpenBraceToken))
+                .WithMembers(SyntaxFactory.List(injected))
+                .WithCloseBraceToken(SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(record.SemicolonToken.TrailingTrivia));
         }
 
         var brace = visited.OpenBraceToken;
-        fields[0] = fields[0].WithLeadingTrivia(SyntaxFactory.Space);
-        fields[^1] = fields[^1].WithTrailingTrivia(brace.TrailingTrivia);
+        injected[^1] = injected[^1].WithTrailingTrivia(brace.TrailingTrivia);
         return (T)visited
             .WithOpenBraceToken(brace.WithTrailingTrivia())
-            .WithMembers(visited.Members.InsertRange(0, fields));
+            .WithMembers(visited.Members.InsertRange(0, injected));
+    }
+
+    // Equality, hashing and printing that the compiler generates for a record (and that ValueType implements through
+    // reflection for a struct) call the members of the values they hold, with no player frame in between: a value
+    // that holds itself (a record reaching `this` through a method, a boxed struct mutated through an interface) would
+    // recurse until the stack overflows. So every such type gets guarded overrides that enter the guard, which every
+    // level of the cycle passes through: `EqualityContract` (read by the generated Equals and GetHashCode of a record
+    // class), `ToString`, and `Equals(object)`/`GetHashCode` of a struct or record struct (their base is ValueType).
+    // A member the player wrote is already guarded and is left alone, and so is a member a base record sealed.
+    private IEnumerable<MemberDeclarationSyntax> GuardedEqualityMembers(TypeDeclarationSyntax type)
+    {
+        if (model.GetDeclaredSymbol(type) is not INamedTypeSymbol symbol
+            || symbol.IsRefLikeType
+            || symbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() != type)
+        {
+            yield break;
+        }
+
+        const string Compiler = "[global::System.Runtime.CompilerServices.CompilerGenerated] ";
+        var enter = $"global::{GuardTypeName}.Enter();";
+        if (type is StructDeclarationSyntax)
+        {
+            if (!DeclaresInstance(symbol, "Equals", 1))
+            {
+                yield return Parse($"{Compiler}public override bool Equals(object __other) {{ {enter} return base.Equals(__other); }}");
+            }
+
+            if (!DeclaresInstance(symbol, "GetHashCode", 0))
+            {
+                yield return Parse($"{Compiler}public override int GetHashCode() {{ {enter} return base.GetHashCode(); }}");
+            }
+        }
+        else if (type is RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordStructDeclaration })
+        {
+            // The compiler always generates Equals(object) for a record struct (it cannot be declared), and that calls the
+            // typed Equals, so the typed one is written out with the guard in front (field by field, like the generated one).
+            var fields = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field is { IsStatic: false, IsConst: false }).ToList();
+            var self = TypeNameWithParameters(type);
+            if (!symbol.GetMembers("Equals").Any(member => member is IMethodSymbol { IsImplicitlyDeclared: false, Parameters: [{ } parameter] }
+                && SymbolEqualityComparer.Default.Equals(parameter.Type, symbol)))
+            {
+                var same = fields.Count == 0
+                    ? "true"
+                    : string.Join(" && ", fields.Select(field => $"global::System.Collections.Generic.EqualityComparer<{field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>.Default.Equals(this.{MemberName(field)}, __other.{MemberName(field)})"));
+                yield return Parse($"{Compiler}public bool Equals({self} __other) {{ {enter} return {same}; }}");
+            }
+
+            if (!DeclaresInstance(symbol, "GetHashCode", 0))
+            {
+                var adds = string.Concat(fields.Select(field => $"__hash.Add(this.{MemberName(field)}); "));
+                yield return Parse($"{Compiler}public override int GetHashCode() {{ {enter} var __hash = new global::System.HashCode(); {adds}return __hash.ToHashCode(); }}");
+            }
+        }
+        else if (type is RecordDeclarationSyntax)
+        {
+            var derived = symbol.BaseType is { SpecialType: not SpecialType.System_Object };
+            if (!DeclaresInstance(symbol, "EqualityContract", 0) && !BaseSeals(symbol, "EqualityContract"))
+            {
+                var modifiers = derived ? "protected override" : symbol.IsSealed ? "private" : "protected virtual";
+                yield return Parse($"{Compiler}{modifiers} global::System.Type EqualityContract {{ get {{ {enter} return typeof({TypeNameWithParameters(type)}); }} }}");
+            }
+        }
+
+        if (type is RecordDeclarationSyntax && !DeclaresInstance(symbol, "ToString", 0) && !BaseSeals(symbol, "ToString"))
+        {
+            // The body of the ToString the compiler would generate, with the guard in front.
+            yield return Parse(
+                $"{Compiler}public override string ToString() {{ {enter} var __text = new global::System.Text.StringBuilder(); __text.Append(\"{type.Identifier.Text}\"); __text.Append(\" {{ \"); if (PrintMembers(__text)) {{ __text.Append(\" \"); }} __text.Append(\"}}\"); return __text.ToString(); }}");
+        }
+    }
+
+    // The name to read a field by: the backing field of an auto property is read through the property.
+    private static string MemberName(IFieldSymbol field) => field.AssociatedSymbol?.Name ?? field.Name;
+
+    private static MemberDeclarationSyntax Parse(string member) => SyntaxFactory.ParseMemberDeclaration(member)!;
+
+    private static string TypeNameWithParameters(TypeDeclarationSyntax type) => type.TypeParameterList is { } list
+        ? $"{type.Identifier.Text}<{string.Join(", ", list.Parameters.Select(parameter => parameter.Identifier.Text))}>"
+        : type.Identifier.Text;
+
+    // Written by the player (the ones the compiler generates are implicit). `parameters` is the parameter count of the
+    // method; a property (EqualityContract) has none.
+    private static bool DeclaresInstance(INamedTypeSymbol type, string name, int parameters) => type.GetMembers(name).Any(member =>
+        member is { IsStatic: false, IsImplicitlyDeclared: false }
+        && (member is IPropertySymbol
+            || member is IMethodSymbol { IsOverride: true } method && method.Parameters.Length == parameters
+                && (parameters == 0 || method.Parameters[0].Type.SpecialType == SpecialType.System_Object)));
+
+    private static bool BaseSeals(INamedTypeSymbol type, string name)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers(name).Any(member => member.IsSealed && !member.IsStatic))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private MemberDeclarationSyntax GuardField(string modifiers, string name) => SyntaxFactory
@@ -315,12 +433,13 @@ internal sealed class LoopGuardRewriter(TextSpan guardedSpan, SemanticModel mode
         .WithTrailingTrivia(SyntaxFactory.Space);
 
     // A class always has a constructor (written or implicit) unless it is static (on any of its partial parts,
-    // hence the symbol); a struct only runs field
+    // hence the symbol); a struct (or record struct) only runs field
     // initializers through a written or primary constructor (and may not declare them otherwise).
     private bool HasInstanceConstructor(TypeDeclarationSyntax type) => type switch
     {
-        ClassDeclarationSyntax => model.GetDeclaredSymbol(type) is { IsStatic: false },
-        StructDeclarationSyntax => type.ParameterList is not null
+        ClassDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordDeclaration } =>
+            model.GetDeclaredSymbol(type) is { IsStatic: false },
+        StructDeclarationSyntax or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordStructDeclaration } => type.ParameterList is not null
             || type.Members.OfType<ConstructorDeclarationSyntax>().Any(constructor => !constructor.Modifiers.Any(SyntaxKind.StaticKeyword)),
         _ => false,
     };

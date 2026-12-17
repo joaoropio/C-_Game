@@ -72,11 +72,15 @@ internal sealed partial class PlayerCompiler
         // The player's own code is checked and diagnosed exactly as written, so that error
         // lines and columns are never shifted by the guards that are injected afterwards.
         var written = CSharpSyntaxTree.ParseText(source, path: "player.cs", encoding: Encoding.UTF8);
-        var writtenCompilation = CreateCompilation(otherTrees.Prepend(written));
+        var writtenCompilation = CreateCompilation(otherTrees.Prepend(written), request.World);
         var writtenModel = writtenCompilation.GetSemanticModel(written);
 
-        var rejected = PlayerMemberChecker.Check(written.GetRoot(), markerIndex, playerLineCount, scope)
+        var rejected = PlayerMemberChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount, scope, request.World)
+            ?? GivenTypeChecker.Check(validationTree.GetRoot(), written.GetRoot(), markerIndex, playerLineCount)
             ?? ForbiddenApiChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
+            ?? (PlayerWorld.IsIntermediate(request.World)
+                ? GenericExpansionChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount)
+                : null)
             ?? StructSizeChecker.Check(writtenModel, written.GetRoot(), markerIndex, playerLineCount);
         if (rejected is not null)
         {
@@ -85,8 +89,8 @@ internal sealed partial class PlayerCompiler
 
         var playerMembers = PlayerMemberNames(written, markerIndex, playerLineCount);
         var writtenDiagnostics = writtenCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-        var writtenErrors = DropFollowUpsOfMissingPublic(writtenDiagnostics)
-            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers))
+        var writtenErrors = DropFollowUpsOfEventCalledOutside(DropFollowUpsOfMissingPublic(writtenDiagnostics))
+            .Select(d => ToCompilationError(d, written, markerIndex, playerLineCount, playerMembers, writtenModel, request.World))
             .ToList();
         writtenErrors = CollapseRepeatedErrorsWithoutLine(DropErrorsWithoutLineWhenThePlayerHasOne(writtenErrors));
         if (writtenErrors.Count > 0)
@@ -95,7 +99,7 @@ internal sealed partial class PlayerCompiler
         }
 
         var playerTree = GuardPlayerCode(written, writtenModel, markerIndex, playerLineCount);
-        var compilation = CreateCompilation(otherTrees.Prepend(playerTree));
+        var compilation = CreateCompilation(otherTrees.Prepend(playerTree), request.World);
 
         using var assembly = new MemoryStream();
         using var pdb = new MemoryStream();
@@ -106,7 +110,7 @@ internal sealed partial class PlayerCompiler
 
         var errors = emitResult.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers))
+            .Select(d => ToCompilationError(d, playerTree, markerIndex, playerLineCount, playerMembers, null, request.World))
             .ToList();
         errors = CollapseRepeatedErrorsWithoutLine(errors);
 
@@ -127,11 +131,18 @@ internal sealed partial class PlayerCompiler
         return errors.Where(error => error.Line is not null || seen.Add(error)).ToList();
     }
 
-    private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> trees) => CSharpCompilation.Create(
+    // concurrentBuild is off so the whole compile stays on the calling thread, whose large stack the deep-nesting guard
+    // relies on (the default compiles method bodies on pool threads with a small one).
+    // From World 4 the nullable context is on, so `string?` means something and does not raise CS8632. Nullable warnings
+    // are never shown to the player (only errors are), like every other warning.
+    private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> trees, int world) => CSharpCompilation.Create(
         "PlayerAssembly_" + Guid.NewGuid().ToString("N"),
         trees,
         References.Value,
-        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: PlayerWorld.IsIntermediate(world) ? NullableContextOptions.Enable : NullableContextOptions.Disable,
+            concurrentBuild: false));
 
     private static SyntaxTree GuardPlayerCode(
         SyntaxTree written,
@@ -152,7 +163,9 @@ internal sealed partial class PlayerCompiler
         SyntaxTree playerTree,
         int lineOffset,
         int playerLineCount,
-        IReadOnlySet<string> playerMembers)
+        IReadOnlySet<string> playerMembers,
+        SemanticModel? model,
+        int world)
     {
         var message = diagnostic.GetMessage(MessageCulture);
         var position = diagnostic.Location.GetLineSpan().StartLinePosition;
@@ -160,7 +173,7 @@ internal sealed partial class PlayerCompiler
         var insidePlayerCode = diagnostic.Location.SourceTree == playerTree
             && playerLine >= 1
             && playerLine <= playerLineCount;
-        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount));
+        var explanation = Explain(diagnostic, insidePlayerCode, playerMembers, DeclaredInPlayerType(diagnostic, lineOffset, playerLineCount), model, PlayerWorld.IsIntermediate(world));
         if (insidePlayerCode)
         {
             return new CompilationError(playerLine, position.Character + 1, message, explanation);
@@ -170,7 +183,7 @@ internal sealed partial class PlayerCompiler
     }
 
     // What the player declared: "Type.Member" for methods, fields and properties (a bare name could also be a library
-    // member, like string.Join or string.Length), and the enum names and members.
+    // member, like string.Join or string.Length), the enum names and members, and keys for types and delegates.
     private static HashSet<string> PlayerMemberNames(SyntaxTree tree, int lineOffset, int playerLineCount)
     {
         bool IsPlayers(SyntaxToken identifier) => identifier.GetLocation().GetLineSpan().StartLinePosition.Line is var line
@@ -190,7 +203,7 @@ internal sealed partial class PlayerCompiler
         var enums = nodes.OfType<EnumDeclarationSyntax>().Where(declaration => IsPlayers(declaration.Identifier)).ToList();
         var enumNames = enums.Select(declaration => EnumKey(declaration.Identifier.Text));
         var enumMembers = enums.SelectMany(declaration => declaration.Members.Select(member => $"{declaration.Identifier.Text}.{member.Identifier.Text}"));
-        return methods.Concat(properties).Concat(fields).Concat(enumNames).Concat(enumMembers).ToHashSet();
+        return methods.Concat(properties).Concat(fields).Concat(enumNames).Concat(enumMembers).Concat(DeclaredTypeKeys(nodes, IsPlayers)).ToHashSet();
     }
 
     private static string QualifiedName(SyntaxNode member, string name) =>
@@ -208,27 +221,39 @@ internal sealed partial class PlayerCompiler
         Diagnostic diagnostic,
         bool insidePlayerCode,
         IReadOnlySet<string> playerMembers,
-        bool declaredInPlayerType) =>
+        bool declaredInPlayerType,
+        SemanticModel? model,
+        bool intermediate) =>
         diagnostic.Id switch
         {
             MissingNameErrorId => ExplainMissingName(diagnostic),
             MissingReturnErrorId => PlayerMessages.MissingReturn,
             UnassignedVariableErrorId => PlayerMessages.UnassignedVariable(SpanText(diagnostic)),
-            CannotConvertErrorId or CannotConvertImplicitlyErrorId => ExplainTypeMismatch(diagnostic),
+            CannotConvertErrorId or CannotConvertImplicitlyErrorId =>
+                ExplainNullableToValue(diagnostic, insidePlayerCode) ?? ExplainTypeMismatch(diagnostic),
             CannotConvertArgumentErrorId =>
                 (insidePlayerCode ? null : ExplainMissingOverloadForType(diagnostic, playerMembers))
+                    ?? ExplainCallPassedAsDelegate(diagnostic, model, intermediate)
+                    ?? ExplainNullableToValue(diagnostic, insidePlayerCode)
                     ?? ExplainTypeMismatch(diagnostic),
             MissingMemberErrorId or MissingMemberOnTypeErrorId => ExplainMissingMember(diagnostic, insidePlayerCode),
             MethodGroupToNonDelegateErrorId => ExplainCountWithoutParentheses(diagnostic),
-            WrongArgumentCountErrorId => ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
-            MissingArgumentErrorId => ExplainMissingArguments(diagnostic),
+            WrongArgumentCountErrorId => ExplainDelegateCallArguments(diagnostic, model, intermediate)
+                ?? ExplainWrongArgumentCount(diagnostic, insidePlayerCode, playerMembers),
+            WrongDelegateParameterCountErrorId => ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode)
+                ?? ExplainDelegateCallArguments(diagnostic, model, intermediate),
+            MissingArgumentErrorId => ExplainDelegateCallArguments(diagnostic, model, intermediate)
+                ?? ExplainMissingArgumentsOfCall(diagnostic, model),
             DuplicateMethodErrorId => ExplainDuplicateMethod(diagnostic),
             DuplicateDefinitionErrorId => ExplainDuplicateDefinition(diagnostic),
             InstanceMemberInStaticClassErrorId => ExplainMissingStaticAtDeclaration(diagnostic, declaredInPlayerType),
             ObjectReferenceRequiredErrorId => ExplainObjectReferenceRequired(diagnostic, insidePlayerCode, playerMembers),
             StaticMemberViaInstanceErrorId => ExplainStaticViaInstance(diagnostic, insidePlayerCode, playerMembers),
-            OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers),
-            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode),
+            OperatorTypesErrorId => ExplainEnumComparedWithText(diagnostic, playerMembers) ?? ExplainTypeParameterOperator(diagnostic),
+            UnreachableArmErrorId or UnreachableCaseErrorId => intermediate && insidePlayerCode ? PlayerMessages.UnreachablePattern(diagnostic.Id == UnreachableCaseErrorId) : null,
+            WithOnNonRecordErrorId => intermediate && insidePlayerCode ? ExplainWithOnNonRecord(diagnostic, model, playerMembers) : null,
+            VariableInOrOrNotPatternErrorId => intermediate && insidePlayerCode ? PlayerMessages.VariableInOrOrNotPattern : null,
+            _ => ExplainObjectOrientedError(diagnostic, insidePlayerCode) ?? ExplainIntermediateError(diagnostic, playerMembers, insidePlayerCode),
         };
 
     // An unknown name that is being called is a missing method, not a missing variable.

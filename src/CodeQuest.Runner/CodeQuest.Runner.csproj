@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CodeQuest.Core\CodeQuest.Core.csproj" />
+    <ProjectReference Include="..\CodeQuest.Engine\CodeQuest.Engine.csproj" />
+  </ItemGroup>
+
+</Project>
